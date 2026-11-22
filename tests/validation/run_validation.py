@@ -1,0 +1,544 @@
+"""Validation of BO settings on logs that are in neither the BO nor the benchmark, so choosing between settings
+does not use the test set. Each version is a BO study folder (with best_parameters_bo.csv from check_top.py), and is
+run with exactly that setting; the first version is the base of the paired tests.
+
+Versions (--versions NAME=FOLDER ..., folders in tests/bayesian_optimization). Default:
+    A_ext  results_bo_floor_A_extended   the baseline (best_parameters.csv), BO on the four logs (with BPIC14_f)
+Add the study of a new version after it to compare them, e.g. --versions A_ext=results_bo_floor_A_extended new=results_bo_new
+
+Validation logs (event_logs/bo_candidates): BPIC15_1f-5f (BPI Challenge 2015 municipalities 1-5, filtered by Augusto
+et al. 2019; 62-82 activities), Receipt (WABO receipt phase; 27 activities) and Hospital Billing (100,000 cases).
+Runs: --seeds seeds (default 11), 60 s time limit, stagnation limit 50, pm4py metrics on the full log (30-minute timeout
+per metric by default).
+
+Outputs in results_validation_AE/ (next to this file; --out-dir to change):
+    table_runs.csv                      one row per run (resumable: running the command again skips finished runs)
+    table_summary_mean/median.csv/.md   per log and version, with consistency (share of runs with F1 >= 0.85, 0.90, 0.95)
+    stats.md                            the settings of each version; paired Wilcoxon tests against the first version
+                                        (same log and seed); mean rank on F1; variants kept per log
+    variants_kept.png/.pdf              variants each version keeps per log
+    rules.csv, rules_<version>.png/.pdf what coverage, cap and floor keep on each validation log, per version
+Memory: every run gets a fresh process, and runs are only started while their memory fits the budget.
+
+With --log-set benchmark the same is done on the 10 benchmark logs (event_logs/test) into results_benchmark/.
+
+Usage (from the repository root):
+    python tests/validation/run_validation.py
+    python tests/validation/run_validation.py --versions old=results_bo_floor_A new=results_bo_floor_A_extended --out-dir tests/validation/results_validation_A
+    python tests/validation/run_validation.py --plot-only
+"""
+import argparse
+import csv
+import os
+import random
+import statistics
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor, wait, FIRST_COMPLETED
+import multiprocessing as mp
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tests", "bayesian_optimization"))
+import bo_common as C  # noqa: E402  (pm4py metrics, core count, csv helpers)
+
+C.limit_threads()
+
+VALIDATION_LOGS = {
+    "BPIC15_1f": "BPIC15_1f.xes", "BPIC15_2f": "BPIC15_2f.xes", "BPIC15_3f": "BPIC15_3f.xes",
+    "BPIC15_4f": "BPIC15_4f.xes", "BPIC15_5f": "BPIC15_5f.xes",
+    "Receipt": "Receipt phase of an environmental permit application process (\u2018WABO\u2019), CoSeLoG project.xes",
+    "HospBilling": "Hospital Billing - Event Log.xes",
+}
+BENCHMARK_LOGS = {
+    "2020-rfp": "RequestForPayment.xes", "2020-dd": "DomesticDeclarations.xes",
+    "2013-op": "BPI_Challenge_2013_open_problems.xes", "2020-ptc": "PrepaidTravelCost.xes",
+    "RTF": "Road_Traffic_Fine_Management_Process.xes", "2020-id": "InternationalDeclarations.xes",
+    "2020-pl": "PermitLog.xes", "2013-i": "BPI_Challenge_2013_incidents.xes",
+    "2019": "BPI_Challenge_2019.xes", "2017": "BPI Challenge 2017.xes",
+}
+LOG_SETS = {"validation": (VALIDATION_LOGS, "bo_candidates", "results_validation_AE"),
+            "benchmark": (BENCHMARK_LOGS, "test", "results_benchmark")}
+FILES = dict(VALIDATION_LOGS, **BENCHMARK_LOGS)  # every log's file name (worker processes look up here)
+LOGS = dict(VALIDATION_LOGS)  # the logs of this run (--log-set); set in main()
+RULE_LOGS = dict(LOGS)
+RULE_FIELDS = ["log", "version", "coverage_rate", "min_support", "floor_rate", "cases", "variants",
+               "coverage", "cap", "floor", "kept"]
+DEFAULT_VERSIONS = ["A_ext=results_bo_floor_A_extended"]
+PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#e87ba4", "#7a5af5", "#c9a227"]
+MARKERS = ["o", "s", "^", "D", "v", "P"]
+# filled in main() from --versions
+VERSIONS, LABEL, COLOR, MARKER = {}, {}, {}, {}
+BASE, NEWS = None, ()
+TABLE_FIELDS = ["log", "version", "seed", "status", "f1", "fitness", "precision", "generalization", "simplicity",
+                "objective", "variants_kept", "generations", "time_s", "children", "attempts", "max_attempts", "gave_up",
+                "peak_mem_gb", "error"]
+CONSISTENCY = (0.85, 0.90, 0.95)  # consistency columns: share of runs with F1 >= each threshold
+CONS_COLS = [f"Consistency (F1 \u2265 {t:.2f})" for t in CONSISTENCY]
+METRICS = ["f1", "fitness", "precision", "generalization", "simplicity", "objective", "time_s"]
+HEAD = {"f1": "F1-score", "fitness": "Fitness", "precision": "Precision", "generalization": "Generalization",
+        "simplicity": "Simplicity", "objective": "Objective Fitness", "time_s": "Time (s)"}
+SETTING_KEYS = ["population_size", "elite_rate", "random_creation_rate", "tournament_rate", "tournament_size",
+                "log_filtering", "tournament_mutation_rate", "crossover_probability", "coverage", "min_support",
+                "activity_floor"]
+
+
+def load_settings(path, version):
+    """The chosen setting of a study (best_parameters_bo.csv from check_top.py)."""
+    with open(path, newline="", encoding="utf-8") as fh:
+        row = next(csv.DictReader(fh))
+    s = {"population_size": int(float(row["population_size"]))}
+    for k in SETTING_KEYS[1:]:
+        s[k] = float(row[k])
+    return s
+
+
+def rate_rule_parts(el, coverage, min_support, activity_floor):
+    """How many variants each part of the variant filtering keeps on its own, and all together (for the figures):
+        variants  all variants of the log
+        coverage  the most frequent variants until they cover `coverage` of the cases (no cap)
+        cap       the variants that each cover at least `min_support` of the cases
+        floor     the activity floor alone (started from no kept variants)
+        kept      the whole filter (Filtering.filter_eventlog_rates)"""
+    from src.Filtering import Filtering
+    order, trace_freq, _ = Filtering._variants(el)
+    total = len(el.traces)
+    return {"cases": total, "variants": len(order),
+            "coverage": len(Filtering._coverage_list(order, trace_freq, total, coverage, 0.0)),
+            "cap": sum(1 for k in order if trace_freq[k] >= min_support * total),
+            "floor": len(Filtering._apply_floor([], order, trace_freq, activity_floor)),
+            "kept": len(Filtering._apply_floor(Filtering._coverage_list(order, trace_freq, total, coverage, min_support),
+                                               order, trace_freq, activity_floor))}
+
+
+def run_rules(task):
+    """Variants each part of the rate rule keeps on one log, for every version (in a worker process)."""
+    from src.FileLoader import FileLoader
+    from src.SupressPrints import SuppressPrints
+    out = {"kind": "rules", "log": task["log"], "status": "ok", "error": "", "rows": []}
+    try:
+        with SuppressPrints():
+            el = FileLoader.load_eventlog(os.path.join(task["logs_dir"], FILES[task["log"]]))
+        for v, s in task["all_settings"].items():
+            parts = rate_rule_parts(el, s["coverage"], s["min_support"], s["activity_floor"])
+            out["rows"].append(dict(log=task["log"], version=v, coverage_rate=s["coverage"],
+                                    min_support=s["min_support"], floor_rate=s["activity_floor"],
+                                    **parts))
+    except Exception as e:
+        out["status"] = "error"
+        out["error"] = f"{type(e).__name__}: {e}"[:300]
+    return out
+
+
+def run(task):
+    """One GTM run, or the rules counts of one log (in a worker process)."""
+    if task.get("kind") == "rules":
+        return run_rules(task)
+    import numpy as np
+    from src.FileLoader import FileLoader
+    from src.utils import build_hyperparameters
+    from src.GeneticAlgorithm import GeneticAlgorithm
+    from src.SupressPrints import SuppressPrints
+
+    out = {"log": task["log"], "version": task["version"], "seed": task["seed"], "status": "ok", "error": ""}
+    try:
+        with SuppressPrints():
+            el = FileLoader.load_eventlog(os.path.join(task["logs_dir"], FILES[task["log"]]))
+        random.seed(task["seed"])
+        np.random.seed(task["seed"])
+        s = task["settings"]
+        hp = build_hyperparameters(**s)
+        mutator = hp["mutator"]
+        ga = GeneticAlgorithm()
+        t0 = time.time()
+        with SuppressPrints():
+            tree = ga.run(eventlog=el, stagnation_limit=task["stagnation_limit"], time_limit=task["time_limit"], **hp)
+        out["time_s"] = round(time.time() - t0, 2)
+        out["generations"] = len(ga.monitor.generations)
+        out["objective"] = round(tree.get_fitness(), 4)
+        out["variants_kept"] = len(ga.filtered_eventlog.traces)
+        out.update({k: mutator.ours_stats[k] for k in ("children", "attempts", "max_attempts", "gave_up")})
+        out.update(C._pm4py_metrics(el, tree, task["eval_timeout"]))
+    except Exception as e:
+        out["status"] = "error"
+        out["error"] = f"{type(e).__name__}: {e}"[:300]
+    try:
+        import resource
+        out["peak_mem_gb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024 ** 2, 2)  # KB on Linux
+    except Exception:
+        pass
+    return out
+
+
+def memory_limit_gb():
+    """Memory this job may use: the container's limit (cgroup), else the machine's memory."""
+    for path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            with open(path) as fh:
+                v = fh.read().strip()
+            if v != "max" and int(v) < 1 << 60:
+                return int(v) / 1024 ** 3
+        except (OSError, ValueError):
+            pass
+    try:
+        with open("/proc/meminfo") as fh:
+            for line in fh:
+                if line.startswith("MemTotal:"):
+                    return int(line.split()[1]) / 1024 ** 2
+    except OSError:
+        pass
+    return 16.0
+
+
+def estimate_gb(task, args):
+    size_gb = os.path.getsize(os.path.join(task["logs_dir"], FILES[task["log"]])) / 1024 ** 3
+    return 0.4 + size_gb * args.mem_factor
+
+
+# ------------------------------------------------------------------------------------------------ outputs
+def latest(rows, key):
+    last = {}
+    for r in rows:
+        last[key(r)] = r
+    return list(last.values())
+
+
+def finished_rows(args):
+    return [r for r in latest(C.read_csv(os.path.join(args.out_dir, "table_runs.csv")),
+                              lambda r: (r["log"], r["version"], r["seed"]))
+            if r["status"] in ("ok", "eval_timeout") and r.get("f1")]
+
+
+def table_outputs(args, rows):
+    logs = [lg for lg in LOGS if any(r["log"] == lg for r in rows)]
+    for agg_name, agg in (("mean", statistics.mean), ("median", statistics.median)):
+        out, per_version = [], {}
+        for log in logs:
+            for v in VERSIONS:
+                rs = [r for r in rows if r["log"] == log and r["version"] == v]
+                if not rs:
+                    continue
+                row = {"Log Name": log, "Discovery Method": LABEL[v], "Runs": len(rs)}
+                for m in METRICS:
+                    vals = [float(r[m]) for r in rs if r.get(m) not in (None, "")]
+                    row[HEAD[m]] = round(agg(vals), 4) if vals else ""
+                for t, col in zip(CONSISTENCY, CONS_COLS):
+                    row[col] = round(sum(float(r["f1"]) >= t for r in rs) / len(rs), 4)
+                out.append(row)
+                per_version.setdefault(v, []).append(row)
+        for v, vs in per_version.items():
+            row = {"Log Name": "Average over all event logs", "Discovery Method": LABEL[v], "Runs": ""}
+            for c in [HEAD[m] for m in METRICS] + CONS_COLS:
+                vals = [r[c] for r in vs if r[c] != ""]
+                row[c] = round(statistics.mean(vals), 4) if vals else ""
+            out.append(row)
+        stem = os.path.join(args.out_dir, f"table_summary_{agg_name}")
+        fields = list(out[0].keys())
+        with open(stem + ".csv", "w", newline="", encoding="utf-8") as fh:
+            w = csv.DictWriter(fh, fieldnames=fields)
+            w.writeheader()
+            w.writerows(out)
+        md = ["| " + " | ".join(fields) + " |", "|" + "---|" * len(fields)]
+        last = None
+        for r in out:
+            cells = [r["Log Name"] if r["Log Name"] != last else "", r["Discovery Method"], str(r["Runs"])]
+            last = r["Log Name"]
+            for c in fields[3:]:
+                v = r[c]
+                cells.append("-" if v == "" else (f"{100 * v:.0f} %" if c.startswith("Consistency") else
+                                                  f"{v:.1f}" if c.startswith("Time") else f"{v:.3f}"))
+            md.append("| " + " | ".join(cells) + " |")
+        note = (f"Each cell is the {agg_name.upper()} over the runs of that log and version "
+                f"({args.time_limit:.0f} s per run). Consistency (F1 >= t) = share of runs with F1 >= t. "
+                f"Average = mean of the per-log values.")
+        with open(stem + ".md", "w", encoding="utf-8") as fh:
+            fh.write("\n".join(md) + "\n\n" + note + "\n")
+        if agg_name == "mean":
+            print("\n" + "\n".join(md))
+
+
+def wilcoxon_p(diffs):
+    try:
+        from scipy.stats import wilcoxon
+        return wilcoxon(diffs).pvalue if any(abs(d) > 1e-12 for d in diffs) else 1.0
+    except Exception:
+        return float("nan")
+
+
+def stats_outputs(args, rows, settings):
+    lines = [f"# {'Benchmark' if LOGS is not None and 'RTF' in LOGS else 'Validation'} of BO settings", ""]
+    lines += ["## Settings used (best_parameters_bo.csv of each study)", "",
+              "| Version | " + " | ".join(SETTING_KEYS) + " |", "|---|" + "---|" * len(SETTING_KEYS)]
+    for v, s in settings.items():
+        lines.append(f"| {v} | " + " | ".join(str(s[k]) for k in SETTING_KEYS) + " |")
+    by = {(r["log"], r["seed"], r["version"]): r for r in rows}
+    lines += ["", f"## Paired tests against {BASE} (same log and seed, {args.time_limit:.0f} s runs)", "",
+              "| Version | Metric | Mean difference | Pairs | p (Wilcoxon) |", "|---|---|---|---|---|"]
+    for new in NEWS:
+        for m in ("f1", "precision", "fitness", "simplicity", "generalization", "objective"):
+            diffs = []
+            for (lg, sd, v), r in by.items():
+                if v == BASE and (lg, sd, new) in by:
+                    a, b = r.get(m), by[(lg, sd, new)].get(m)
+                    if a not in (None, "") and b not in (None, ""):
+                        diffs.append(float(b) - float(a))
+            if diffs:
+                lines.append(f"| {new} | {m} | {statistics.mean(diffs):+.4f} | {len(diffs)} | {wilcoxon_p(diffs):.3f} |")
+    # mean rank on F1 per log (1 = best), over the logs every version has
+    logs = [lg for lg in LOGS if all(any(r["log"] == lg and r["version"] == v for r in rows) for v in VERSIONS)]
+    if logs:
+        ranks = {v: [] for v in VERSIONS}
+        for lg in logs:
+            means = {v: statistics.mean(float(r["f1"]) for r in rows if r["log"] == lg and r["version"] == v)
+                     for v in VERSIONS}
+            order = sorted(means, key=lambda v: -means[v])
+            for i, v in enumerate(order, 1):
+                ranks[v].append(i)
+        lines += ["", f"## Mean rank on mean F1 over {len(logs)} logs (1 = best)", ""]
+        lines += [f"- {LABEL[v]}: {statistics.mean(ranks[v]):.2f}" for v in VERSIONS]
+        try:
+            from scipy.stats import friedmanchisquare
+            table = [[statistics.mean(float(r["f1"]) for r in rows if r["log"] == lg and r["version"] == v)
+                      for lg in logs] for v in VERSIONS]
+            lines.append(f"- Friedman test over the logs: p = {friedmanchisquare(*table).pvalue:.3f}")
+        except Exception:
+            pass
+    lines += ["", "## Variants kept per log", "", "| Log | " + " | ".join(LABEL[v] for v in VERSIONS) + " |",
+              "|---|" + "---|" * len(VERSIONS)]
+    for lg in LOGS:
+        cells = []
+        for v in VERSIONS:
+            ks = sorted({int(r["variants_kept"]) for r in rows if r["log"] == lg and r["version"] == v
+                         and r.get("variants_kept")})
+            cells.append("/".join(map(str, ks)) if ks else "-")
+        if any(c != "-" for c in cells):
+            lines.append(f"| {lg} | " + " | ".join(cells) + " |")
+    text = "\n".join(lines) + "\n"
+    with open(os.path.join(args.out_dir, "stats.md"), "w", encoding="utf-8") as fh:
+        fh.write(text)
+    print("\n" + text)
+
+
+def variants_figure(args, rows):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    kept = {}
+    for r in rows:
+        if r.get("variants_kept"):
+            kept.setdefault((r["log"], r["version"]), int(r["variants_kept"]))
+    logs = [lg for lg in LOGS if any((lg, v) in kept for v in VERSIONS)]
+    if not logs:
+        return
+    fig, ax = plt.subplots(figsize=(9.5, 4.8), dpi=200)
+    for v in VERSIONS:
+        xs = [i for i, lg in enumerate(logs) if (lg, v) in kept]
+        ax.plot(xs, [kept[(logs[i], v)] for i in xs], color=COLOR[v], marker=MARKER[v], lw=2, ms=5.5,
+                label=LABEL[v], markeredgecolor="white", markeredgewidth=0.8)
+    ax.set_yscale("log")
+    ax.set_xticks(range(len(logs)))
+    ax.set_xticklabels(logs, rotation=35, ha="right")
+    ax.set_ylabel("Variants kept (log scale)")
+    ax.grid(axis="y", color="#e4e3dd", lw=0.8)
+    ax.set_axisbelow(True)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False, fontsize=9)
+    ax.set_title("Variants each version keeps per log", loc="left", fontsize=11.5)
+    fig.tight_layout()
+    for ext in ("png", "pdf"):
+        fig.savefig(os.path.join(args.out_dir, f"variants_kept.{ext}"))
+    plt.close(fig)
+
+
+def current_rule_rows(args, settings):
+    """rules.csv rows made with the current settings of each version (older rows are ignored)."""
+    rows = latest(C.read_csv(os.path.join(args.out_dir, "rules.csv")), lambda r: (r["log"], r["version"]))
+    out = []
+    for r in rows:
+        s = settings.get(r["version"])
+        if s and all(
+                abs(float(r[a]) - s[b]) < 1e-12 for a, b in (("coverage_rate", "coverage"),
+                                                               ("min_support", "min_support"),
+                                                               ("floor_rate", "activity_floor"))):
+            out.append(r)
+    return out
+
+
+def rules_figures(args, settings):
+    rows = current_rule_rows(args, settings)
+    if not rows:
+        return
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    plt.rcParams.update({"font.size": 10})
+    for v, s in settings.items():
+        rs = {r["log"]: r for r in rows if r["version"] == v}
+        if not rs:
+            continue
+        logs = sorted(rs, key=lambda lg: int(rs[lg]["variants"]))
+        x = range(len(logs))
+        lines = [("variants", "All variants", "#9a9a94", ":", 1.5, "o"),
+                 ("coverage", f"Coverage ({100 * s['coverage']:.1f} % of cases)", "#2a78d6", "-", 2, "o"),
+                 ("cap", f"Cap (support \u2265 {100 * s['min_support']:.3g} % of cases)", "#eb6834", "-", 2, "s"),
+                 ("floor", f"Activity floor ({100 * s['activity_floor']:.3g} % of each activity's cases)", "#1baf7a",
+                  "-", 2, "^"),
+                 ("kept", "Kept (all three rules together)", "#1f1f1d", "--", 2.2, "D")]
+        fig, ax = plt.subplots(figsize=(9.5, 4.8), dpi=200)
+        for col, lab, colr, ls, lw, m in lines:
+            ax.plot(x, [int(rs[lg][col]) for lg in logs], color=colr, ls=ls, lw=lw, marker=m, ms=5.5, label=lab,
+                    zorder=3 if col == "kept" else 2, markeredgecolor="white", markeredgewidth=0.8)
+        ax.set_yscale("log")
+        ax.set_xticks(list(x))
+        ax.set_xticklabels(logs, rotation=35, ha="right")
+        ax.set_ylabel("Variants (log scale)")
+        ax.set_xlabel("Event log (sorted by number of variants)")
+        ax.grid(axis="y", color="#e4e3dd", lw=0.8)
+        ax.set_axisbelow(True)
+        ax.spines[["top", "right"]].set_visible(False)
+        for side in ("left", "bottom"):
+            ax.spines[side].set_color("#b5b4ad")
+        ax.tick_params(colors="#55554f")
+        ax.set_title(f"{v}: variants kept by each rule alone and together\n{LABEL[v].split(': ', 1)[-1]}", loc="left",
+                     fontsize=11)
+        ax.legend(frameon=False, loc="upper left", fontsize=9)
+        fig.tight_layout()
+        for ext in ("png", "pdf"):
+            fig.savefig(os.path.join(args.out_dir, f"rules_{v}.{ext}"))
+        plt.close(fig)
+
+
+def build_outputs(args, settings):
+    rules_figures(args, settings)
+    rows = finished_rows(args)
+    if not rows:
+        print("no finished runs yet")
+        return
+    table_outputs(args, rows)
+    stats_outputs(args, rows, settings)
+    variants_figure(args, rows)
+
+
+# ------------------------------------------------------------------------------------------------ main
+def main():
+    bo = os.path.join(ROOT, "tests", "bayesian_optimization")
+    ap = argparse.ArgumentParser(description="Run BO settings on the validation logs (or, with --log-set benchmark, "
+                                             "the benchmark logs) and compare them.")
+    ap.add_argument("--log-set", choices=list(LOG_SETS), default="validation",
+                    help="validation: the 7 validation logs (default); benchmark: the 10 benchmark logs")
+    ap.add_argument("--logs-dir", default=None,
+                    help="folder of the logs (default: event_logs/bo_candidates, or event_logs/test with --log-set benchmark)")
+    ap.add_argument("--out-dir", default=None,
+                    help="default: results_validation_AE, or results_benchmark with --log-set benchmark (next to this file)")
+    ap.add_argument("--versions", nargs="+", default=DEFAULT_VERSIONS,
+                    help="NAME=FOLDER of each version (folder of a BO study, relative to tests/bayesian_optimization or "
+                         "absolute); the first is the base of the paired tests")
+    ap.add_argument("--logs", nargs="+", default=None, help="only these logs of the set")
+    ap.add_argument("--seeds", type=int, default=11)
+    ap.add_argument("--time-limit", type=float, default=60)
+    ap.add_argument("--stagnation-limit", type=int, default=50)
+    ap.add_argument("--eval-timeout", type=float, default=1800, help="seconds per pm4py metric (default 1800)")
+    ap.add_argument("--workers", type=int, default=0, help="most GTM runs at the same time (default: all cores)")
+    ap.add_argument("--memory-gb", type=float, default=0, help="memory to plan with (default: the job's limit)")
+    ap.add_argument("--memory-share", type=float, default=0.8, help="share of that memory runs may use (default 0.8)")
+    ap.add_argument("--mem-factor", type=float, default=35,
+                    help="estimated memory of a run = .xes size times this (default 35)")
+    ap.add_argument("--skip-table", action="store_true", help="only the rules figures")
+    ap.add_argument("--skip-rules", action="store_true", help="no rules figures")
+    ap.add_argument("--plot-only", action="store_true")
+    args = ap.parse_args()
+    log_set, logs_folder, out_folder = LOG_SETS[args.log_set]
+    LOGS.clear()
+    LOGS.update(log_set)
+    RULE_LOGS.clear()
+    RULE_LOGS.update(log_set)
+    args.logs = args.logs or list(LOGS)
+    unknown = [lg for lg in args.logs if lg not in LOGS]
+    if unknown:
+        sys.exit(f"--logs {unknown} are not in the {args.log_set} logs: {list(LOGS)}")
+    args.logs_dir = os.path.abspath(args.logs_dir or os.path.join(ROOT, "GNN", "GNN_training", "event_logs", logs_folder))
+    args.out_dir = os.path.abspath(args.out_dir or os.path.join(HERE, out_folder))
+    os.makedirs(args.out_dir, exist_ok=True)
+
+    global BASE, NEWS
+    settings = {}
+    for i, spec in enumerate(args.versions):
+        if "=" not in spec:
+            sys.exit(f"--versions takes NAME=FOLDER, not {spec!r}")
+        v, folder = spec.split("=", 1)
+        folder = folder if os.path.isabs(folder) else os.path.join(bo, folder)
+        path = os.path.join(folder, "best_parameters_bo.csv")
+        if not os.path.exists(path):
+            sys.exit(f"missing {path} (version {v}): run run_bo.py and check_top.py for that study first")
+        settings[v] = load_settings(path, v)
+        logs = C.logs_of(folder, default=["?"])
+        VERSIONS[v] = folder
+        bo_logs = ("the paper's 3 logs" if sorted(logs) == sorted(C.PAPER_LOGS) else
+                   "4 logs (with BPIC14_f)" if sorted(logs) == sorted(C.ALL_LOGS) else
+                   "unknown logs" if logs == ["?"] else ", ".join(logs))
+        trials = ""
+        try:
+            import json
+            with open(os.path.join(folder, "settings.json")) as fh:
+                trials = f", {json.load(fh)['n_trials']} trials"
+        except (OSError, KeyError, ValueError):
+            pass
+        LABEL[v] = f"{v}: BO on {bo_logs}{trials}"
+        COLOR[v], MARKER[v] = PALETTE[i % len(PALETTE)], MARKERS[i % len(MARKERS)]
+    BASE, NEWS = list(VERSIONS)[0], tuple(list(VERSIONS)[1:])
+    if args.plot_only:
+        build_outputs(args, settings)
+        return
+    import FastTokenBasedReplay  # noqa: F401
+    rule_logs = [] if args.skip_rules else [lg for lg in RULE_LOGS if lg in args.logs or lg not in LOGS]
+    for lg in set(([] if args.skip_table else args.logs) + rule_logs):
+        if not os.path.exists(os.path.join(args.logs_dir, RULE_LOGS[lg])):
+            sys.exit(f"missing log {lg}: {os.path.join(args.logs_dir, RULE_LOGS[lg])}")
+
+    done = {(r["log"], r["version"], int(r["seed"])) for r in C.read_csv(os.path.join(args.out_dir, "table_runs.csv"))
+            if r["status"] in ("ok", "eval_timeout")}
+    tasks = [dict(log=lg, version=v, seed=seed, logs_dir=args.logs_dir, settings=settings[v],
+                  time_limit=args.time_limit, stagnation_limit=args.stagnation_limit, eval_timeout=args.eval_timeout)
+             for seed in range(args.seeds) for lg in args.logs for v in VERSIONS if (lg, v, seed) not in done]
+    if args.skip_table:
+        tasks = []
+    have = {(r["log"], r["version"]) for r in current_rule_rows(args, settings)}
+    tasks = [dict(kind="rules", log=lg, logs_dir=args.logs_dir, all_settings=settings) for lg in rule_logs
+             if any((lg, v) not in have for v in VERSIONS)] + tasks
+    cores, _ = C.physical_cores()
+    workers = args.workers or cores
+    budget = (args.memory_gb or memory_limit_gb()) * args.memory_share
+    print(f"{len(tasks)} runs to do, at most {workers} at a time, within {budget:.0f} GB of estimated memory")
+    if tasks:
+        pending, running, i = list(tasks), {}, 0
+        with ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn"), max_tasks_per_child=1) as pool:
+            while pending or running:
+                j = 0  # start every waiting run that fits (in order; a big run waits until enough memory is free)
+                while j < len(pending) and len(running) < workers:
+                    need = estimate_gb(pending[j], args)
+                    if not running or sum(running.values()) + need <= budget:
+                        running[pool.submit(run, pending[j])] = need
+                        pending.pop(j)
+                    else:
+                        j += 1
+                done_now, _ = wait(list(running), return_when=FIRST_COMPLETED)
+                for fut in done_now:
+                    running.pop(fut)
+                    i += 1
+                    r = fut.result()
+                    if r.get("kind") == "rules":
+                        C.append_rows(os.path.join(args.out_dir, "rules.csv"), RULE_FIELDS, r["rows"])
+                        print(f"[{time.strftime('%H:%M:%S')}] {i}/{len(tasks)} rules {r['log']}: {r['status']} "
+                              + ", ".join(f"{x['version']} keeps {x['kept']}" for x in r["rows"]) + f" {r['error']}",
+                              flush=True)
+                        continue
+                    C.append_rows(os.path.join(args.out_dir, "table_runs.csv"), TABLE_FIELDS, [r])
+                    print(f"[{time.strftime('%H:%M:%S')}] {i}/{len(tasks)} {r['log']} {r['version']} seed {r['seed']}: "
+                          f"{r['status']} F1 {r.get('f1', '-')} ({r.get('variants_kept', '?')} variants, "
+                          f"{r.get('generations', '?')} gens, {r.get('peak_mem_gb', '?')} GB) {r['error']}", flush=True)
+    build_outputs(args, settings)
+
+
+if __name__ == "__main__":
+    main()

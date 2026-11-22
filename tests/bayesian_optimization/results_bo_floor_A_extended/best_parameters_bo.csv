@@ -1,0 +1,2 @@
+random_creation_rate,elite_rate,population_size,generator,tournament_size,tournament_rate,tournament_mutation_rate,log_filtering,crossover_probability,generation,canonical_storage,variant_filtering,coverage,min_support,activity_floor,floor_mode
+0.1026,0.4839,47,InductiveNoiseInjectionGenerator,0.2032,0.4135,0.6785,0.00829,0.7302,ours,False,rates,0.8597,0.000718,0.0148,activity_cases

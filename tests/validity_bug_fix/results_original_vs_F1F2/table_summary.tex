@@ -1,0 +1,51 @@
+% Original GTM = original tau counting with the 20-node size cap (the unmodified code); GTM with F1 + F2 fix = fixed tau counting, no size cap. Same seeds, 60 s time limit, stagnation limit 50. Each cell is the median over the runs of that log (runs per log: original [5], F1 + F2 [5]). Average / Median over all event logs = mean / median of the per-log medians over 13 logs. Bold = better of the two as printed (time: lower); equal values are not bolded.
+\begin{tabular}{llrrrrrrr}
+\toprule
+Log Name & Discovery Method & F1-score & Fitness & Precision & Generalization & Simplicity & Objective Fitness & Time (s) \\
+\midrule
+2020-rfp & Original GTM & 0.99 & 0.98 & 1.00 & \textbf{0.89} & \textbf{0.65} & 0.93 & 23.5 \\
+ & GTM with F1 + F2 fix & 0.99 & 0.98 & 1.00 & 0.86 & 0.60 & 0.93 & \textbf{9.6} \\
+\midrule
+2020-dd & Original GTM & 0.99 & 0.98 & 1.00 & 0.89 & 0.63 & 0.93 & \textbf{12.9} \\
+ & GTM with F1 + F2 fix & 0.99 & \textbf{0.99} & 1.00 & \textbf{0.90} & \textbf{0.65} & 0.93 & 16.1 \\
+\midrule
+2013-op & Original GTM & 0.98 & \textbf{0.98} & 0.99 & 0.96 & 0.80 & 0.96 & 1.5 \\
+ & GTM with F1 + F2 fix & 0.98 & 0.97 & 0.99 & 0.96 & 0.80 & 0.96 & 1.5 \\
+\midrule
+2013-cp & Original GTM & 0.98 & 0.97 & 0.99 & 0.94 & 0.80 & 0.95 & \textbf{2.8} \\
+ & GTM with F1 + F2 fix & 0.98 & 0.97 & \textbf{1.00} & \textbf{0.95} & \textbf{0.82} & \textbf{0.96} & 2.9 \\
+\midrule
+2020-ptc & Original GTM & 0.99 & 0.99 & 1.00 & 0.92 & 0.55 & 0.93 & \textbf{33.6} \\
+ & GTM with F1 + F2 fix & \textbf{1.00} & 0.99 & 1.00 & 0.92 & \textbf{0.56} & 0.93 & 44.6 \\
+\midrule
+RTF & Original GTM & \textbf{0.98} & 0.95 & 1.00 & 0.99 & 0.80 & 0.93 & \textbf{5.7} \\
+ & GTM with F1 + F2 fix & 0.97 & 0.95 & 1.00 & 0.99 & \textbf{0.82} & \textbf{0.94} & 8.5 \\
+\midrule
+2020-id & Original GTM & 0.71 & \textbf{0.94} & 0.56 & \textbf{0.91} & \textbf{0.64} & 0.77 & 60.0 \\
+ & GTM with F1 + F2 fix & \textbf{0.96} & 0.93 & \textbf{0.99} & 0.88 & 0.63 & \textbf{0.88} & 60.0 \\
+\midrule
+Sepsis & Original GTM & 0.97 & 0.98 & 0.96 & 0.94 & 0.69 & 0.93 & 52.6 \\
+ & GTM with F1 + F2 fix & \textbf{0.99} & \textbf{0.99} & \textbf{0.99} & 0.94 & 0.69 & \textbf{0.94} & \textbf{52.1} \\
+\midrule
+2020-pl & Original GTM & 0.68 & \textbf{0.94} & 0.53 & 0.88 & \textbf{0.61} & 0.71 & 60.1 \\
+ & GTM with F1 + F2 fix & \textbf{0.78} & 0.89 & \textbf{0.71} & \textbf{0.89} & 0.60 & \textbf{0.74} & \textbf{60.0} \\
+\midrule
+2013-i & Original GTM & \textbf{0.98} & \textbf{0.97} & 0.98 & \textbf{0.96} & 0.79 & \textbf{0.95} & 32.2 \\
+ & GTM with F1 + F2 fix & 0.97 & 0.95 & \textbf{0.99} & 0.95 & 0.79 & 0.94 & \textbf{31.8} \\
+\midrule
+2012 & Original GTM & \textbf{0.95} & 0.92 & \textbf{0.98} & 0.92 & \textbf{0.68} & \textbf{0.89} & 60.0 \\
+ & GTM with F1 + F2 fix & 0.85 & \textbf{0.94} & 0.80 & 0.92 & 0.66 & 0.84 & 60.0 \\
+\midrule
+2019 & Original GTM & 0.59 & 0.93 & 0.42 & \textbf{0.91} & \textbf{0.61} & 0.77 & 60.0 \\
+ & GTM with F1 + F2 fix & \textbf{0.96} & 0.93 & \textbf{0.99} & 0.89 & 0.56 & \textbf{0.89} & 60.0 \\
+\midrule
+2017 & Original GTM & 0.88 & \textbf{0.98} & 0.80 & 0.99 & \textbf{0.66} & 0.87 & 60.0 \\
+ & GTM with F1 + F2 fix & \textbf{0.89} & 0.97 & 0.80 & 0.99 & 0.62 & 0.87 & 60.0 \\
+\midrule
+Average over all event logs & Original GTM & 0.90 & 0.96 & 0.86 & 0.93 & \textbf{0.69} & 0.89 & \textbf{35.8} \\
+ & GTM with F1 + F2 fix & \textbf{0.95} & 0.96 & \textbf{0.94} & 0.93 & 0.68 & \textbf{0.90} & 35.9 \\
+\midrule
+Median over all event logs & Original GTM & \textbf{0.98} & 0.97 & 0.98 & 0.92 & \textbf{0.66} & 0.93 & \textbf{33.6} \\
+ & GTM with F1 + F2 fix & 0.97 & 0.97 & \textbf{0.99} & 0.92 & 0.65 & 0.93 & 44.6 \\
+\bottomrule
+\end{tabular}

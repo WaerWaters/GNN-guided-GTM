@@ -1,0 +1,71 @@
+% Median over 11 runs per log and version (seeds 0-10), each exactly 300 generations (no time or stagnation limit). Objective fitness = best objective after the last generation (0-1); time = wall-clock time of the run. Average = mean of the per-log medians over 12 logs. The CSV also has the min and max per log. Bold = best as printed (time: lowest). Not complete for all versions yet, left out: Sepsis.
+\begin{tabular}{llrr}
+\toprule
+Log Name & Discovery Method & Objective Fitness & Time (s) \\
+\midrule
+2020-rfp & GTM with crossover, mutation p = 0.8 & 0.937 & 20.1 \\
+ & GTM with crossover, mutation p = 1.0 & 0.937 & 20.0 \\
+ & GTM without crossover, mutation p = 0.8 & \textbf{0.938} & 20.4 \\
+ & GTM without crossover, mutation p = 1.0 & \textbf{0.938} & \textbf{19.9} \\
+\midrule
+2020-dd & GTM with crossover, mutation p = 0.8 & 0.921 & 20.8 \\
+ & GTM with crossover, mutation p = 1.0 & 0.927 & 20.3 \\
+ & GTM without crossover, mutation p = 0.8 & 0.933 & \textbf{20.1} \\
+ & GTM without crossover, mutation p = 1.0 & \textbf{0.940} & 21.5 \\
+\midrule
+2013-op & GTM with crossover, mutation p = 0.8 & 0.937 & \textbf{6.7} \\
+ & GTM with crossover, mutation p = 1.0 & \textbf{0.939} & 7.0 \\
+ & GTM without crossover, mutation p = 0.8 & 0.923 & 7.6 \\
+ & GTM without crossover, mutation p = 1.0 & 0.921 & 7.0 \\
+\midrule
+2013-cp & GTM with crossover, mutation p = 0.8 & \textbf{0.947} & 13.9 \\
+ & GTM with crossover, mutation p = 1.0 & \textbf{0.947} & 14.1 \\
+ & GTM without crossover, mutation p = 0.8 & 0.946 & 14.1 \\
+ & GTM without crossover, mutation p = 1.0 & 0.946 & \textbf{13.7} \\
+\midrule
+2020-ptc & GTM with crossover, mutation p = 0.8 & 0.928 & 48.4 \\
+ & GTM with crossover, mutation p = 1.0 & \textbf{0.931} & \textbf{46.3} \\
+ & GTM without crossover, mutation p = 0.8 & 0.930 & 48.5 \\
+ & GTM without crossover, mutation p = 1.0 & \textbf{0.931} & 47.1 \\
+\midrule
+RTF & GTM with crossover, mutation p = 0.8 & 0.934 & \textbf{17.6} \\
+ & GTM with crossover, mutation p = 1.0 & \textbf{0.939} & 17.8 \\
+ & GTM without crossover, mutation p = 0.8 & 0.931 & 17.7 \\
+ & GTM without crossover, mutation p = 1.0 & 0.933 & 17.8 \\
+\midrule
+2020-id & GTM with crossover, mutation p = 0.8 & \textbf{0.926} & \textbf{167.6} \\
+ & GTM with crossover, mutation p = 1.0 & 0.919 & 187.0 \\
+ & GTM without crossover, mutation p = 0.8 & 0.924 & 177.9 \\
+ & GTM without crossover, mutation p = 1.0 & 0.919 & 187.3 \\
+\midrule
+2020-pl & GTM with crossover, mutation p = 0.8 & 0.920 & 439.6 \\
+ & GTM with crossover, mutation p = 1.0 & \textbf{0.923} & 444.7 \\
+ & GTM without crossover, mutation p = 0.8 & \textbf{0.923} & 446.8 \\
+ & GTM without crossover, mutation p = 1.0 & \textbf{0.923} & \textbf{411.1} \\
+\midrule
+2013-i & GTM with crossover, mutation p = 0.8 & 0.951 & 145.9 \\
+ & GTM with crossover, mutation p = 1.0 & 0.951 & \textbf{141.4} \\
+ & GTM without crossover, mutation p = 0.8 & 0.951 & 146.6 \\
+ & GTM without crossover, mutation p = 1.0 & 0.951 & 145.5 \\
+\midrule
+2012 & GTM with crossover, mutation p = 0.8 & 0.941 & 513.6 \\
+ & GTM with crossover, mutation p = 1.0 & 0.939 & 523.2 \\
+ & GTM without crossover, mutation p = 0.8 & 0.942 & \textbf{474.1} \\
+ & GTM without crossover, mutation p = 1.0 & \textbf{0.943} & 498.3 \\
+\midrule
+2019 & GTM with crossover, mutation p = 0.8 & \textbf{0.920} & \textbf{161.6} \\
+ & GTM with crossover, mutation p = 1.0 & \textbf{0.920} & 165.7 \\
+ & GTM without crossover, mutation p = 0.8 & 0.918 & 179.7 \\
+ & GTM without crossover, mutation p = 1.0 & \textbf{0.920} & 175.5 \\
+\midrule
+2017 & GTM with crossover, mutation p = 0.8 & \textbf{0.919} & \textbf{141.0} \\
+ & GTM with crossover, mutation p = 1.0 & 0.918 & 147.9 \\
+ & GTM without crossover, mutation p = 0.8 & 0.880 & 147.7 \\
+ & GTM without crossover, mutation p = 1.0 & 0.918 & 141.6 \\
+\midrule
+Average over all event logs & GTM with crossover, mutation p = 0.8 & \textbf{0.932} & 141.4 \\
+ & GTM with crossover, mutation p = 1.0 & \textbf{0.932} & 144.6 \\
+ & GTM without crossover, mutation p = 0.8 & 0.928 & 141.8 \\
+ & GTM without crossover, mutation p = 1.0 & \textbf{0.932} & \textbf{140.5} \\
+\bottomrule
+\end{tabular}

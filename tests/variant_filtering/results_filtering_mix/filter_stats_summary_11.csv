@@ -1,0 +1,53 @@
+Log Name,Discovery Method,Variants in log,Variants kept,Cases covered (share),Cases counted by the objective,Generations in 60 s
+2020-rfp,Baseline GTM,89,55.0,0.9951,55.0,158.2
+2020-rfp,Mix,89,15.0,0.9349,15.0,170.6
+2020-rfp,Weighted variants,89,55.0,0.9951,6852.0,210.5
+2020-rfp,Mix + weighted,89,15.0,0.9349,6438.0,233.9
+2020-dd,Baseline GTM,99,61.0,0.9964,61.0,139.2
+2020-dd,Mix,99,14.0,0.945,14.0,151.7
+2020-dd,Weighted variants,99,61.0,0.9964,10462.0,158.5
+2020-dd,Mix + weighted,99,14.0,0.945,9922.0,161.3
+2013-op,Baseline GTM,108,63.0,0.9451,63.0,63.5
+2013-op,Mix,108,35.0,0.9023,35.0,62.0
+2013-op,Weighted variants,108,63.0,0.9451,774.0,65.4
+2013-op,Mix + weighted,108,35.0,0.9023,739.0,59.4
+2013-cp,Baseline GTM,183,105.0,0.9475,105.0,nan
+2013-cp,Mix,183,47.0,0.9011,47.0,nan
+2013-cp,Weighted variants,183,105.0,0.9475,1409.0,nan
+2013-cp,Mix + weighted,183,47.0,0.9011,1340.0,nan
+2020-ptc,Baseline GTM,202,116.0,0.959,116.0,158.6
+2020-ptc,Mix,202,53.0,0.9047,53.0,195.0
+2020-ptc,Weighted variants,202,116.0,0.959,2013.0,219.6
+2020-ptc,Mix + weighted,202,53.0,0.9047,1899.0,241.8
+RTF,Baseline GTM,231,131.0,0.9993,131.0,101.5
+RTF,Mix,231,8.0,0.9261,8.0,90.9
+RTF,Weighted variants,231,131.0,0.9993,150270.0,80.5
+RTF,Mix + weighted,231,8.0,0.9261,139265.0,107.3
+2020-id,Baseline GTM,753,382.0,0.9425,382.0,87.0
+2020-id,Mix,753,203.0,0.9004,203.0,149.6
+2020-id,Weighted variants,753,382.0,0.9425,6078.0,90.9
+2020-id,Mix + weighted,753,203.0,0.9004,5807.0,158.0
+Sepsis,Baseline GTM,846,419.0,0.5933,419.0,nan
+Sepsis,Mix,846,419.0,0.5933,419.0,nan
+Sepsis,Weighted variants,846,419.0,0.5933,623.0,nan
+Sepsis,Mix + weighted,846,419.0,0.5933,623.0,nan
+2020-pl,Baseline GTM,1478,638.0,0.8811,638.0,24.2
+2020-pl,Mix,1478,638.0,0.8811,638.0,24.2
+2020-pl,Weighted variants,1478,638.0,0.8811,6225.0,24.2
+2020-pl,Mix + weighted,1478,638.0,0.8811,6225.0,24.1
+2013-i,Baseline GTM,1511,644.0,0.8852,644.0,77.7
+2013-i,Mix,1511,644.0,0.8852,644.0,77.3
+2013-i,Weighted variants,1511,644.0,0.8852,6687.0,56.3
+2013-i,Mix + weighted,1511,644.0,0.8852,6687.0,56.3
+2012,Baseline GTM,4366,978.0,0.7411,978.0,nan
+2012,Mix,4366,978.0,0.7411,978.0,nan
+2012,Weighted variants,4366,978.0,0.7411,9699.0,nan
+2012,Mix + weighted,4366,978.0,0.7411,9699.0,nan
+2019,Baseline GTM,11973,494.0,0.9243,495.0,74.5
+2019,Mix,11973,244.0,0.9006,244.0,146.6
+2019,Weighted variants,11973,494.0,0.9243,232682.0,82.9
+2019,Mix + weighted,11973,244.0,0.9006,226711.0,156.5
+2017,Baseline GTM,15930,267.0,0.3817,267.0,114.5
+2017,Mix,15930,267.0,0.3817,267.0,114.4
+2017,Weighted variants,15930,267.0,0.3817,12027.0,117.3
+2017,Mix + weighted,15930,267.0,0.3817,12027.0,114.8

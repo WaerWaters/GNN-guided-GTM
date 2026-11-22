@@ -1,0 +1,60 @@
+{
+  "variants": {
+    "Original GTM": {
+      "folder": "/sessions/rcw-01abbwmg3ytmywjn1bp8n7rr/mnt/GNN-guided-GTM/tests/validity_bug_fix/results_F1fix_noF2fix_noAverageConvergence",
+      "arm": "without_fix"
+    },
+    "GTM with F1 fix only": {
+      "folder": "/sessions/rcw-01abbwmg3ytmywjn1bp8n7rr/mnt/GNN-guided-GTM/tests/validity_bug_fix/results_F1fix_noF2fix_noAverageConvergence",
+      "arm": "with_fix"
+    },
+    "GTM with F2 fix only": {
+      "folder": "/sessions/rcw-01abbwmg3ytmywjn1bp8n7rr/mnt/GNN-guided-GTM/tests/validity_bug_fix/results_F1fix_F2fix_noAverageConvergence",
+      "arm": "without_fix"
+    },
+    "GTM with F1 + F2 fix": {
+      "folder": "/sessions/rcw-01abbwmg3ytmywjn1bp8n7rr/mnt/GNN-guided-GTM/tests/validity_bug_fix/results_F1fix_F2fix_noAverageConvergence",
+      "arm": "with_fix"
+    }
+  },
+  "table_logs": [
+    "2020-rfp",
+    "2020-dd",
+    "2013-op",
+    "2013-cp",
+    "2020-ptc",
+    "RTF",
+    "2020-id",
+    "Sepsis",
+    "2020-pl",
+    "2013-i",
+    "2012",
+    "2019",
+    "2017"
+  ],
+  "convergence_logs": [
+    "2020-rfp",
+    "2020-dd",
+    "2013-op",
+    "2013-cp",
+    "2020-ptc",
+    "RTF",
+    "2020-id",
+    "Sepsis",
+    "2020-pl",
+    "2013-i",
+    "2012",
+    "2019",
+    "2017"
+  ],
+  "convergence_generations": 300,
+  "convergence_seed": 0,
+  "generation0_differences": {
+    "Sepsis": {
+      "original": 74.821,
+      "f1": 74.821,
+      "f2": 74.826,
+      "f1f2": 74.817
+    }
+  }
+}

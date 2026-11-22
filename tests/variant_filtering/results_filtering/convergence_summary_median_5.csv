@@ -1,0 +1,57 @@
+Log Name,Discovery Method,Runs,Reference objective (median),Reference objective (min),Reference objective (max),Time (s) (median),Time (s) (min),Time (s) (max)
+2020-rfp,Baseline GTM,5,0.9376,0.9342,0.941,22.12,20.58,22.49
+2020-rfp,Weighted variants,5,0.943,0.8629,0.9434,43.11,42.28,45.86
+2020-rfp,Coverage-based selection,5,0.9363,0.9356,0.9406,14.25,13.75,15.08
+2020-rfp,Weighted + coverage,5,0.9427,0.9418,0.9517,33.61,31.79,34.96
+2020-dd,Baseline GTM,5,0.9382,0.9356,0.9417,23.28,20.35,25.44
+2020-dd,Weighted variants,5,0.9433,0.795,0.9461,50.88,49.82,52.29
+2020-dd,Coverage-based selection,5,0.9396,0.9374,0.9404,11.63,11.57,12.62
+2020-dd,Weighted + coverage,5,0.9502,0.9471,0.951,38.41,38.12,39.49
+2013-op,Baseline GTM,5,0.96,0.96,0.9641,7.64,7.4,8.06
+2013-op,Weighted variants,5,0.964,0.9603,0.964,8.02,7.88,8.13
+2013-op,Coverage-based selection,5,0.9601,0.9579,0.9641,4.74,4.48,5.07
+2013-op,Weighted + coverage,5,0.9632,0.9542,0.9641,5.1,4.97,5.15
+2013-cp,Baseline GTM,5,0.9307,0.9307,0.9591,14.93,14.15,15.68
+2013-cp,Weighted variants,5,0.9612,0.9612,0.9612,16.25,15.99,16.56
+2013-cp,Coverage-based selection,5,0.9578,0.9547,0.9578,7.8,7.62,7.9
+2013-cp,Weighted + coverage,5,0.9596,0.9584,0.9605,8.87,8.59,9.49
+2020-ptc,Baseline GTM,5,0.9312,0.9293,0.9314,51.19,46.53,54.38
+2020-ptc,Weighted variants,5,0.9355,0.9333,0.9364,58.95,55.92,61.11
+2020-ptc,Coverage-based selection,5,0.9332,0.9266,0.9347,32.6,30.61,33.04
+2020-ptc,Weighted + coverage,5,0.9351,0.9305,0.9362,41.91,39.4,42.87
+RTF,Baseline GTM,5,0.8723,0.8325,0.9145,20.29,16.42,21.75
+RTF,Weighted variants,5,0.9245,0.9072,0.9517,49.54,48.15,51.11
+RTF,Coverage-based selection,5,0.9047,0.9047,0.9322,6.5,5.2,8.33
+RTF,Weighted + coverage,5,0.9409,0.9289,0.9428,37.96,36.53,39.97
+2020-id,Baseline GTM,5,0.9291,0.8825,0.9304,186.74,167.32,231.59
+2020-id,Weighted variants,5,0.9289,0.8705,0.9325,227.69,218.47,238.75
+2020-id,Coverage-based selection,5,0.928,0.902,0.9305,102.74,98.88,110.64
+2020-id,Weighted + coverage,5,0.9008,0.8795,0.9172,146.53,136.24,161.07
+Sepsis,Baseline GTM,5,0.9471,0.9359,0.9493,94.95,90.53,100.75
+Sepsis,Weighted variants,5,0.9472,0.9365,0.9501,96.31,91.05,101.5
+Sepsis,Coverage-based selection,5,0.9441,0.9341,0.9503,177.68,158.97,183.07
+Sepsis,Weighted + coverage,5,0.946,0.9399,0.9479,168.49,163.62,199.2
+2020-pl,Baseline GTM,5,0.9225,0.9176,0.9239,449.09,432.3,498.75
+2020-pl,Weighted variants,5,0.9228,0.9207,0.9247,507.11,474.26,536.95
+2020-pl,Coverage-based selection,5,0.9232,0.92,0.9243,582.71,565.34,613.82
+2020-pl,Weighted + coverage,5,0.9226,0.9194,0.9239,644.94,624.17,664.26
+2013-i,Baseline GTM,5,0.9401,0.9401,0.95,156.03,136.58,157.78
+2013-i,Weighted variants,5,0.95,0.9378,0.9501,178.3,172.4,179.69
+2013-i,Coverage-based selection,5,0.9401,0.9401,0.95,197.66,185.84,200.71
+2013-i,Weighted + coverage,5,0.95,0.9378,0.9501,217.24,214.73,229.69
+2012,Baseline GTM,5,0.9343,0.7841,0.9409,489.41,472.27,584.35
+2012,Weighted variants,5,0.9397,0.9346,0.9424,603.16,565.95,688.08
+2012,Coverage-based selection,5,0.9348,0.9309,0.9409,510.31,501.28,596.58
+2012,Weighted + coverage,5,0.9386,0.9336,0.941,610.94,591.91,668.38
+2019,Baseline GTM,5,0.9192,0.9083,0.9221,193.53,174.01,225.78
+2019,Weighted variants,5,0.9204,0.9181,0.9228,291.16,280.93,313.34
+2019,Coverage-based selection,5,0.9194,0.9165,0.9211,108.45,97.02,109.67
+2019,Weighted + coverage,5,0.9202,0.9124,0.9219,198.58,186.36,214.2
+2017,Baseline GTM,5,0.9233,0.8781,0.9264,160.79,159.32,173.14
+2017,Weighted variants,5,0.9265,0.88,0.9288,548.69,541.53,574.78
+2017,Coverage-based selection,5,0.9255,0.8768,0.9269,731.9,716.15,770.31
+2017,Weighted + coverage,5,0.9217,0.8776,0.9243,1246.21,1219.82,1284.33
+Average over all event logs,Baseline GTM,,0.9297,,,143.85,,
+Average over all event logs,Weighted variants,,0.939,,,206.09,,
+Average over all event logs,Coverage-based selection,,0.9344,,,191.46,,
+Average over all event logs,Weighted + coverage,,0.9378,,,261.44,,

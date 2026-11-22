@@ -1,0 +1,9 @@
+pm4py
+numpy
+lxml
+graphviz
+matplotlib
+# only for the scripts in tests/ (Bayesian optimization, validation, benchmark, unit tests)
+optuna
+scipy
+pytest

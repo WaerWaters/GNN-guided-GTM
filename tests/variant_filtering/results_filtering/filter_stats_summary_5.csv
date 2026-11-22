@@ -1,0 +1,53 @@
+Log Name,Discovery Method,Variants in log,Variants kept,Cases covered (share),Traces in scoring log,Generations in 60 s
+2020-rfp,Baseline GTM,89,55.0,0.9951,55.0,176.2
+2020-rfp,Weighted variants,89,55.0,0.9951,6852.0,201.2
+2020-rfp,Coverage-based selection,89,15.0,0.9349,15.0,163.4
+2020-rfp,Weighted + coverage,89,15.0,0.9349,6438.0,218.6
+2020-dd,Baseline GTM,99,61.0,0.9964,61.0,170.0
+2020-dd,Weighted variants,99,61.0,0.9964,10462.0,166.4
+2020-dd,Coverage-based selection,99,14.0,0.945,14.0,113.6
+2020-dd,Weighted + coverage,99,14.0,0.945,9922.0,126.4
+2013-op,Baseline GTM,108,63.0,0.9451,63.0,65.0
+2013-op,Weighted variants,108,63.0,0.9451,774.0,59.2
+2013-op,Coverage-based selection,108,35.0,0.9023,35.0,60.4
+2013-op,Weighted + coverage,108,35.0,0.9023,739.0,53.2
+2013-cp,Baseline GTM,183,105.0,0.9475,105.0,nan
+2013-cp,Weighted variants,183,105.0,0.9475,1409.0,nan
+2013-cp,Coverage-based selection,183,47.0,0.9011,47.0,nan
+2013-cp,Weighted + coverage,183,47.0,0.9011,1340.0,nan
+2020-ptc,Baseline GTM,202,116.0,0.959,116.0,156.0
+2020-ptc,Weighted variants,202,116.0,0.959,2013.0,179.4
+2020-ptc,Coverage-based selection,202,53.0,0.9047,53.0,213.0
+2020-ptc,Weighted + coverage,202,53.0,0.9047,1899.0,230.4
+RTF,Baseline GTM,231,131.0,0.9993,131.0,102.2
+RTF,Weighted variants,231,131.0,0.9993,20043.0,93.0
+RTF,Coverage-based selection,231,8.0,0.9261,8.0,78.0
+RTF,Weighted + coverage,231,8.0,0.9261,20000.0,104.8
+2020-id,Baseline GTM,753,382.0,0.9425,382.0,83.0
+2020-id,Weighted variants,753,382.0,0.9425,6078.0,70.0
+2020-id,Coverage-based selection,753,203.0,0.9004,203.0,154.8
+2020-id,Weighted + coverage,753,203.0,0.9004,5807.0,111.2
+Sepsis,Baseline GTM,846,419.0,0.5933,419.0,nan
+Sepsis,Weighted variants,846,419.0,0.5933,623.0,nan
+Sepsis,Coverage-based selection,846,741.0,0.9,741.0,nan
+Sepsis,Weighted + coverage,846,741.0,0.9,945.0,nan
+2020-pl,Baseline GTM,1478,638.0,0.8811,638.0,23.0
+2020-pl,Weighted variants,1478,638.0,0.8811,6225.0,21.0
+2020-pl,Coverage-based selection,1478,775.0,0.9005,775.0,17.2
+2020-pl,Weighted + coverage,1478,775.0,0.9005,6362.0,15.6
+2013-i,Baseline GTM,1511,644.0,0.8852,644.0,76.4
+2013-i,Weighted variants,1511,644.0,0.8852,6687.0,56.8
+2013-i,Coverage-based selection,1511,756.0,0.9001,756.0,75.4
+2013-i,Weighted + coverage,1511,756.0,0.9001,6799.0,55.2
+2012,Baseline GTM,4366,978.0,0.7411,978.0,nan
+2012,Weighted variants,4366,978.0,0.7411,9699.0,nan
+2012,Coverage-based selection,4366,1000.0,0.7428,1000.0,nan
+2012,Weighted + coverage,4366,1000.0,0.7428,9721.0,nan
+2019,Baseline GTM,11973,494.0,0.9243,495.0,82.0
+2019,Weighted variants,11973,494.0,0.9243,19992.0,53.0
+2019,Coverage-based selection,11973,244.0,0.9006,244.0,147.2
+2019,Weighted + coverage,11973,244.0,0.9006,20004.0,84.4
+2017,Baseline GTM,15930,267.0,0.3817,267.0,108.4
+2017,Weighted variants,15930,267.0,0.3817,12027.0,32.0
+2017,Coverage-based selection,15930,1003.0,0.4904,1003.0,23.2
+2017,Weighted + coverage,15930,1003.0,0.4904,15452.0,12.8

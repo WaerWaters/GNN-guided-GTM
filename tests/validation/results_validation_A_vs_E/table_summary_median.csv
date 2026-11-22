@@ -1,0 +1,25 @@
+Log Name,Discovery Method,Runs,F1-score,Fitness,Precision,Generalization,Simplicity,Objective Fitness,Time (s),Consistency (F1 ≥ 0.85),Consistency (F1 ≥ 0.90),Consistency (F1 ≥ 0.95)
+BPIC15_1f,"A_ext: floor A, BO on 4 logs (with BPIC14_f)",11,0.9566,0.95,0.9649,0.8864,0.5833,86.9182,60.14,1.0,1.0,0.6364
+BPIC15_1f,"A: floor A, BO on the paper's 3 logs",11,0.9439,0.9343,0.9604,0.8949,0.6242,85.6956,60.14,1.0,1.0,0.4545
+BPIC15_1f,"E_ext: no floor, BO on 4 logs (with BPIC14_f)",11,0.954,0.9395,0.9751,0.8546,0.5753,86.5455,60.14,1.0,1.0,0.6364
+BPIC15_2f,"A_ext: floor A, BO on 4 logs (with BPIC14_f)",11,0.794,0.9135,0.7272,0.9069,0.6524,73.3277,60.26,0.4545,0.2727,0.0
+BPIC15_2f,"A: floor A, BO on the paper's 3 logs",11,0.8126,0.8686,0.7354,0.8962,0.6595,75.3876,60.19,0.2727,0.0909,0.0
+BPIC15_2f,"E_ext: no floor, BO on 4 logs (with BPIC14_f)",11,0.8288,0.8867,0.7999,0.9009,0.6489,75.7552,60.22,0.4545,0.0,0.0
+BPIC15_3f,"A_ext: floor A, BO on 4 logs (with BPIC14_f)",11,0.8934,0.8672,0.9417,0.9186,0.7011,81.8484,60.3,0.8182,0.4545,0.0
+BPIC15_3f,"A: floor A, BO on the paper's 3 logs",11,0.8977,0.8807,0.9368,0.9345,0.6965,80.0841,60.29,0.8182,0.4545,0.0
+BPIC15_3f,"E_ext: no floor, BO on 4 logs (with BPIC14_f)",11,0.8925,0.8266,0.9643,0.9211,0.6964,79.7295,60.29,0.8182,0.3636,0.0
+BPIC15_4f,"A_ext: floor A, BO on 4 logs (with BPIC14_f)",11,0.7862,0.9198,0.6921,0.9302,0.6206,76.9327,60.19,0.4545,0.2727,0.0
+BPIC15_4f,"A: floor A, BO on the paper's 3 logs",11,0.7682,0.8641,0.6667,0.9198,0.6863,74.0159,60.26,0.0909,0.0,0.0
+BPIC15_4f,"E_ext: no floor, BO on 4 logs (with BPIC14_f)",11,0.8948,0.8864,0.9202,0.902,0.6327,81.1202,60.19,0.8182,0.4545,0.0
+BPIC15_5f,"A_ext: floor A, BO on 4 logs (with BPIC14_f)",11,0.9407,0.9281,0.9729,0.8923,0.6292,83.8148,60.19,0.9091,0.9091,0.2727
+BPIC15_5f,"A: floor A, BO on the paper's 3 logs",11,0.95,0.9264,0.971,0.917,0.6556,83.9605,60.2,0.9091,0.9091,0.5455
+BPIC15_5f,"E_ext: no floor, BO on 4 logs (with BPIC14_f)",11,0.9334,0.8936,0.9716,0.8935,0.6525,81.8849,60.19,0.8182,0.8182,0.0909
+Receipt,"A_ext: floor A, BO on 4 logs (with BPIC14_f)",11,0.9845,0.9725,0.9983,0.8462,0.7204,92.1356,23.07,0.9091,0.8182,0.8182
+Receipt,"A: floor A, BO on the paper's 3 logs",11,0.9679,0.9601,0.9761,0.845,0.6634,91.4334,28.43,1.0,1.0,0.9091
+Receipt,"E_ext: no floor, BO on 4 logs (with BPIC14_f)",11,0.9433,0.928,0.9603,0.8376,0.6348,91.8829,34.31,0.9091,0.9091,0.2727
+HospBilling,"A_ext: floor A, BO on 4 logs (with BPIC14_f)",11,0.9887,0.9779,0.9998,0.9552,0.7011,93.707,14.54,1.0,1.0,1.0
+HospBilling,"A: floor A, BO on the paper's 3 logs",11,0.9903,0.9812,0.9998,0.9554,0.6941,93.5768,18.28,0.9091,0.9091,0.9091
+HospBilling,"E_ext: no floor, BO on 4 logs (with BPIC14_f)",11,0.9895,0.9795,0.9997,0.9552,0.6667,93.5957,18.64,1.0,1.0,1.0
+Average over all event logs,"A_ext: floor A, BO on 4 logs (with BPIC14_f)",,0.9063,0.9327,0.8996,0.9051,0.6583,84.0978,48.3843,0.7922,0.6753,0.3896
+Average over all event logs,"A: floor A, BO on the paper's 3 logs",,0.9044,0.9165,0.8923,0.909,0.6685,83.4506,49.6843,0.7143,0.6234,0.4026
+Average over all event logs,"E_ext: no floor, BO on 4 logs (with BPIC14_f)",,0.9195,0.9058,0.9416,0.895,0.6439,84.3591,50.5686,0.8312,0.6493,0.2857

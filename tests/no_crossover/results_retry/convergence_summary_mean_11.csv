@@ -1,0 +1,43 @@
+Log Name,Discovery Method,Runs,Objective Fitness (mean),Objective Fitness (min),Objective Fitness (max),Time (s) (mean),Time (s) (min),Time (s) (max)
+2020-rfp,Baseline GTM,11,0.9381,0.9369,0.9394,21.75,19.23,24.74
+2020-rfp,"Baseline GTM, retry (new population)",11,0.934,0.8949,0.9395,23.19,20.44,30.48
+2020-rfp,"Baseline GTM, retry (old + new population)",11,0.9347,0.8971,0.9394,22.41,20.45,26.87
+2020-dd,Baseline GTM,11,0.9282,0.9045,0.9416,22.34,18.98,25.18
+2020-dd,"Baseline GTM, retry (new population)",11,0.9381,0.9159,0.9412,20.94,19.08,23.17
+2020-dd,"Baseline GTM, retry (old + new population)",11,0.937,0.9025,0.9415,21.14,18.3,23.92
+2013-op,Baseline GTM,11,0.926,0.9211,0.9376,7.94,6.4,9.91
+2013-op,"Baseline GTM, retry (new population)",11,0.9328,0.9211,0.9376,7.96,7.06,10.21
+2013-op,"Baseline GTM, retry (old + new population)",11,0.9299,0.9211,0.9376,8.02,7.02,9.74
+2013-cp,Baseline GTM,11,0.945,0.9391,0.9522,13.61,12.29,15.09
+2013-cp,"Baseline GTM, retry (new population)",11,0.9449,0.9391,0.9478,14.26,13.49,15.09
+2013-cp,"Baseline GTM, retry (old + new population)",11,0.9454,0.9391,0.9478,14.5,13.77,15.47
+2020-ptc,Baseline GTM,11,0.9307,0.9249,0.9328,49.22,42.05,53.93
+2020-ptc,"Baseline GTM, retry (new population)",11,0.9281,0.9209,0.9315,49.91,44.03,53.59
+2020-ptc,"Baseline GTM, retry (old + new population)",11,0.9291,0.9214,0.9325,50.28,46.83,53.33
+RTF,Baseline GTM,11,0.9284,0.9173,0.9367,18.52,14.75,22.92
+RTF,"Baseline GTM, retry (new population)",11,0.9279,0.9173,0.9408,19.13,15.44,21.54
+RTF,"Baseline GTM, retry (old + new population)",11,0.9269,0.9173,0.9401,19.64,16.12,22.05
+2020-id,Baseline GTM,11,0.8935,0.8462,0.9295,188.02,161.44,220.71
+2020-id,"Baseline GTM, retry (new population)",11,0.9192,0.858,0.9306,187.81,166.31,212.9
+2020-id,"Baseline GTM, retry (old + new population)",11,0.9208,0.8603,0.9297,183.22,168.15,209.99
+Sepsis,Baseline GTM,11,0.9456,0.9274,0.9508,103.37,91.47,112.88
+Sepsis,"Baseline GTM, retry (new population)",11,0.9467,0.9411,0.9502,99.66,89.37,117.91
+Sepsis,"Baseline GTM, retry (old + new population)",11,0.9477,0.9425,0.9528,101.15,91.08,120.22
+2020-pl,Baseline GTM,11,0.9224,0.92,0.9248,443.05,382.58,541.67
+2020-pl,"Baseline GTM, retry (new population)",11,0.9234,0.9204,0.9248,441.7,402.93,492.9
+2020-pl,"Baseline GTM, retry (old + new population)",11,0.9227,0.919,0.9245,436.1,387.15,483.77
+2013-i,Baseline GTM,11,0.9514,0.9506,0.9549,142.24,135.82,155.84
+2013-i,"Baseline GTM, retry (new population)",11,0.9515,0.9506,0.9549,143.21,138.26,148.79
+2013-i,"Baseline GTM, retry (old + new population)",11,0.9516,0.9506,0.9549,142.93,133.37,149.43
+2012,Baseline GTM,11,0.9421,0.937,0.9444,508.0,454.29,572.82
+2012,"Baseline GTM, retry (new population)",11,0.9354,0.8914,0.945,507.37,444.32,588.85
+2012,"Baseline GTM, retry (old + new population)",11,0.9335,0.8831,0.9453,492.83,442.34,551.29
+2019,Baseline GTM,11,0.9185,0.9,0.9233,187.72,167.64,215.78
+2019,"Baseline GTM, retry (new population)",11,0.9157,0.887,0.923,183.67,164.55,211.53
+2019,"Baseline GTM, retry (old + new population)",11,0.9143,0.868,0.9232,185.37,169.89,204.74
+2017,Baseline GTM,11,0.8963,0.8752,0.9198,155.18,143.35,187.14
+2017,"Baseline GTM, retry (new population)",11,0.9049,0.8769,0.9256,150.86,138.51,168.21
+2017,"Baseline GTM, retry (old + new population)",11,0.8913,0.8241,0.9224,155.63,146.36,164.59
+Average over all event logs,Baseline GTM,,0.9282,,,143.15,,
+Average over all event logs,"Baseline GTM, retry (new population)",,0.931,,,142.28,,
+Average over all event logs,"Baseline GTM, retry (old + new population)",,0.9296,,,141.02,,

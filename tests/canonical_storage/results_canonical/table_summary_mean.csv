@@ -1,0 +1,23 @@
+Log Name,Discovery Method,Runs,F1-score,Fitness,Precision,Generalization,Simplicity,Objective Fitness,Time (s),Consistency (F1 ≥ 0.85)
+2020-rfp,Trees stored as they are,11,0.9901,0.9811,0.9992,0.8891,0.6677,92.7103,8.3764,1.0
+2020-rfp,Trees stored in canonical form,11,0.9894,0.9791,1.0,0.8685,0.6045,93.3314,6.7991,1.0
+2020-dd,Trees stored as they are,11,0.9897,0.9821,0.9975,0.8834,0.6598,93.3053,4.9145,1.0
+2020-dd,Trees stored in canonical form,11,0.9855,0.9765,0.9947,0.884,0.6466,93.0938,5.6082,1.0
+2013-op,Trees stored as they are,11,0.983,0.9774,0.9887,0.964,0.8112,93.9809,1.02,1.0
+2013-op,Trees stored in canonical form,11,0.9844,0.9783,0.9907,0.964,0.8149,94.1007,0.9873,1.0
+2020-ptc,Trees stored as they are,11,0.993,0.9866,0.9996,0.9156,0.5724,92.8493,15.6364,1.0
+2020-ptc,Trees stored in canonical form,11,0.9906,0.9827,0.9987,0.8956,0.5541,92.5694,16.4555,1.0
+RTF,Trees stored as they are,11,0.9584,0.921,0.9991,0.9839,0.8337,92.8392,3.6982,1.0
+RTF,Trees stored in canonical form,11,0.9495,0.9391,0.9617,0.9866,0.8212,92.8681,3.9982,1.0
+2020-id,Trees stored as they are,11,0.9331,0.9748,0.9109,0.9264,0.6043,89.9173,60.1627,0.8182
+2020-id,Trees stored in canonical form,11,0.8872,0.9845,0.843,0.9066,0.5519,89.5442,59.7273,0.7273
+2020-pl,Trees stored as they are,11,0.9187,0.9138,0.9363,0.8759,0.6005,82.4858,60.2364,0.8182
+2020-pl,Trees stored in canonical form,11,0.8722,0.9042,0.8736,0.8828,0.6047,80.3709,60.2118,0.7273
+2013-i,Trees stored as they are,11,0.9714,0.9606,0.9827,0.9525,0.8022,95.2249,33.45,1.0
+2013-i,Trees stored in canonical form,11,0.9703,0.9554,0.986,0.9515,0.8008,95.2379,31.3682,1.0
+2019,Trees stored as they are,11,0.9124,0.9773,0.8896,0.92,0.5409,89.6956,63.1273,0.8182
+2019,Trees stored in canonical form,11,0.9823,0.9796,0.9855,0.8697,0.4863,91.021,61.1918,1.0
+2017,Trees stored as they are,11,0.9199,0.9862,0.8643,0.9835,0.6317,89.0344,62.1118,1.0
+2017,Trees stored in canonical form,11,0.8907,0.9874,0.8122,0.9804,0.6277,87.7243,61.5691,1.0
+Average over all event logs,Trees stored as they are,,0.957,0.9661,0.9568,0.9294,0.6724,91.2043,31.2734,0.9455
+Average over all event logs,Trees stored in canonical form,,0.9502,0.9667,0.9446,0.919,0.6513,90.9862,30.7917,0.9455

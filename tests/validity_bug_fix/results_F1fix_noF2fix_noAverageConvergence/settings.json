@@ -1,0 +1,29 @@
+{
+  "logs_dir": "/work/genetic-tree-miner-main/tests/validity_bug_fix",
+  "out_dir": "/work/genetic-tree-miner-main/tests/validity_bug_fix/results_size_cap",
+  "logs": [
+    "2020-rfp",
+    "2020-dd",
+    "2013-op",
+    "2013-cp",
+    "2020-ptc",
+    "RTF",
+    "2020-id",
+    "Sepsis",
+    "2020-pl",
+    "2013-i",
+    "2012",
+    "2019",
+    "2017"
+  ],
+  "seeds": 5,
+  "time_limit": 60,
+  "stagnation_limit": 50,
+  "conv_generations": 300,
+  "conv_seeds": 1,
+  "size_cap": true,
+  "stack_dump_after": 900,
+  "skip_table": false,
+  "skip_convergence": false,
+  "plot_only": false
+}

@@ -1,0 +1,34 @@
+Log Name,Discovery Method,Runs,F1-score,Fitness,Precision,Generalization,Simplicity,Objective Fitness,Time (s),Consistency (F1 ≥ 0.85),Consistency (F1 ≥ 0.90),Consistency (F1 ≥ 0.95)
+2020-rfp,"A_ext: floor A, BO on 4 logs (with BPIC14_f), 200 trials",11,0.9941,0.9883,1.0,0.8876,0.6358,93.672,9.8364,1.0,1.0,1.0
+2020-rfp,"F: floor only (F), BO on 4 logs (with BPIC14_f), 200 trials",11,0.9932,0.9864,1.0,0.8841,0.6159,93.6583,13.1264,1.0,1.0,1.0
+2020-rfp,"G: dial between floor and cap (G), BO on 4 logs (with BPIC14_f), 200 trials",11,0.9914,0.9835,0.9994,0.8896,0.6261,93.1545,9.6245,1.0,1.0,1.0
+2020-dd,"A_ext: floor A, BO on 4 logs (with BPIC14_f), 200 trials",11,0.9802,0.9793,0.9812,0.8951,0.6553,92.9452,6.4,1.0,1.0,0.9091
+2020-dd,"F: floor only (F), BO on 4 logs (with BPIC14_f), 200 trials",11,0.992,0.9865,0.9975,0.892,0.643,93.7114,10.0273,1.0,1.0,1.0
+2020-dd,"G: dial between floor and cap (G), BO on 4 logs (with BPIC14_f), 200 trials",11,0.99,0.982,0.9982,0.8996,0.6698,92.6431,8.2836,1.0,1.0,1.0
+2013-op,"A_ext: floor A, BO on 4 logs (with BPIC14_f), 200 trials",11,0.976,0.9716,0.9808,0.9635,0.8182,93.9693,1.3973,1.0,1.0,1.0
+2013-op,"F: floor only (F), BO on 4 logs (with BPIC14_f), 200 trials",11,0.7708,0.6271,1.0,0.9576,1.0,99.7,1.2109,0.0,0.0,0.0
+2013-op,"G: dial between floor and cap (G), BO on 4 logs (with BPIC14_f), 200 trials",11,0.9747,0.959,0.9913,0.9521,0.8184,96.2043,0.8191,1.0,1.0,1.0
+2020-ptc,"A_ext: floor A, BO on 4 logs (with BPIC14_f), 200 trials",11,0.9934,0.9877,0.9991,0.9118,0.5908,92.9522,21.3755,1.0,1.0,1.0
+2020-ptc,"F: floor only (F), BO on 4 logs (with BPIC14_f), 200 trials",11,0.994,0.9883,0.9998,0.9142,0.5334,93.0581,25.1436,1.0,1.0,1.0
+2020-ptc,"G: dial between floor and cap (G), BO on 4 logs (with BPIC14_f), 200 trials",11,0.9916,0.9837,0.9996,0.9024,0.547,92.631,15.1864,1.0,1.0,1.0
+RTF,"A_ext: floor A, BO on 4 logs (with BPIC14_f), 200 trials",11,0.9507,0.9457,0.9577,0.9792,0.8511,93.1974,4.9709,1.0,1.0,0.5455
+RTF,"F: floor only (F), BO on 4 logs (with BPIC14_f), 200 trials",11,0.9308,0.9225,0.94,0.9893,0.7907,93.0645,7.92,1.0,0.7273,0.4545
+RTF,"G: dial between floor and cap (G), BO on 4 logs (with BPIC14_f), 200 trials",11,0.9569,0.9421,0.9732,0.9877,0.8001,92.7548,4.63,1.0,1.0,0.6364
+2020-id,"A_ext: floor A, BO on 4 logs (with BPIC14_f), 200 trials",11,0.9929,0.9877,0.9982,0.9193,0.5585,92.4396,56.5818,1.0,1.0,1.0
+2020-id,"F: floor only (F), BO on 4 logs (with BPIC14_f), 200 trials",11,0.9073,0.9845,0.884,0.9139,0.5348,90.6619,50.2345,0.9091,0.9091,0.6364
+2020-id,"G: dial between floor and cap (G), BO on 4 logs (with BPIC14_f), 200 trials",11,0.9017,0.9855,0.8712,0.9142,0.5236,89.997,45.07,0.9091,0.9091,0.4545
+2020-pl,"A_ext: floor A, BO on 4 logs (with BPIC14_f), 200 trials",11,0.9752,0.9542,0.9978,0.8662,0.5706,87.7909,60.1945,1.0,1.0,0.9091
+2020-pl,"F: floor only (F), BO on 4 logs (with BPIC14_f), 200 trials",11,0.9897,0.9812,0.9984,0.8628,0.5094,90.0001,60.21,1.0,1.0,1.0
+2020-pl,"G: dial between floor and cap (G), BO on 4 logs (with BPIC14_f), 200 trials",11,0.9894,0.9807,0.9984,0.8522,0.4869,90.9103,58.9927,1.0,1.0,1.0
+2013-i,"A_ext: floor A, BO on 4 logs (with BPIC14_f), 200 trials",11,0.9764,0.9744,0.9785,0.9565,0.7931,94.1727,4.11,1.0,1.0,1.0
+2013-i,"F: floor only (F), BO on 4 logs (with BPIC14_f), 200 trials",11,0.9498,0.9859,0.9162,0.9566,0.7931,83.9899,2.1009,1.0,1.0,0.0
+2013-i,"G: dial between floor and cap (G), BO on 4 logs (with BPIC14_f), 200 trials",11,0.9441,0.925,0.9641,0.8061,0.7661,90.2194,1.6409,1.0,1.0,0.0
+2019,"A_ext: floor A, BO on 4 logs (with BPIC14_f), 200 trials",11,0.9882,0.9845,0.9922,0.9247,0.5052,91.6943,60.8073,1.0,1.0,0.9091
+2019,"F: floor only (F), BO on 4 logs (with BPIC14_f), 200 trials",11,0.9654,0.9802,0.9538,0.9109,0.492,91.6119,62.7236,1.0,0.9091,0.7273
+2019,"G: dial between floor and cap (G), BO on 4 logs (with BPIC14_f), 200 trials",11,0.9692,0.9709,0.9699,0.9107,0.514,90.5133,52.2355,1.0,1.0,0.8182
+2017,"A_ext: floor A, BO on 4 logs (with BPIC14_f), 200 trials",11,0.9356,0.9882,0.8908,0.9759,0.658,90.2332,55.75,1.0,0.6364,0.5455
+2017,"F: floor only (F), BO on 4 logs (with BPIC14_f), 200 trials",11,0.8947,0.9695,0.8325,0.9264,0.6307,86.7483,62.1336,1.0,0.3636,0.1818
+2017,"G: dial between floor and cap (G), BO on 4 logs (with BPIC14_f), 200 trials",11,0.8782,0.9697,0.803,0.9669,0.6523,86.487,62.16,1.0,0.1818,0.0
+Average over all event logs,"A_ext: floor A, BO on 4 logs (with BPIC14_f), 200 trials",,0.9763,0.9762,0.9776,0.928,0.6637,92.3067,28.1424,1.0,0.9636,0.8818
+Average over all event logs,"F: floor only (F), BO on 4 logs (with BPIC14_f), 200 trials",,0.9388,0.9412,0.9522,0.9208,0.6543,91.6204,29.4831,0.8909,0.7909,0.6
+Average over all event logs,"G: dial between floor and cap (G), BO on 4 logs (with BPIC14_f), 200 trials",,0.9587,0.9682,0.9568,0.9082,0.6404,91.5515,25.8643,0.9909,0.9091,0.6909

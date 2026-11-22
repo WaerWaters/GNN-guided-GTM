@@ -1,0 +1,12 @@
+parameter,importance
+floor,0.7332
+random_creation_rate,0.1263
+tournament_mutation_rate,0.0432
+tournament_rate,0.0272
+coverage,0.0246
+elite_rate,0.0138
+population_size,0.0086
+crossover_probability,0.0081
+tournament_size,0.0057
+log_filtering,0.0046
+min_support,0.0046
