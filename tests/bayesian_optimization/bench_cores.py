@@ -2,10 +2,10 @@
 
 Runs the same fixed piece of Python work (similar to GTM: pure Python plus dictionaries and lists) in N processes
 at once, for several N, and reports how long one process takes compared with running alone. If 24 processes take
-about as long each as 12, the machine has 24 full CPUs for us and run_bo.py can run 8 trials at a time
-(--parallel-trials 8). If they take clearly longer, the extra vCPUs are shared and 4 trials at a time is right.
+about as long each as 12, the machine has 24 full CPUs for us and the test scripts can run 24 GTM runs at a time
+(--workers 24). If they take clearly longer, the extra vCPUs are shared and fewer runs at a time is right.
 
-Stop run_bo.py first (it resumes where it stopped), or the measurement is disturbed by it.
+Stop other runs first, or the measurement is disturbed by them.
 
 Usage:  python tests/bayesian_optimization/bench_cores.py
         python tests/bayesian_optimization/bench_cores.py --counts 1 6 12 18 24

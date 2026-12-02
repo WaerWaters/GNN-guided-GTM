@@ -1,0 +1,71 @@
+{
+ "logs": [
+  "2013-cp",
+  "2012",
+  "Sepsis",
+  "BPIC14_f",
+  "BPIC15_3f"
+ ],
+ "tuner": "SMAC3 2.4.1 (algorithm configuration facade), standalone",
+ "first_population": "dedup",
+ "first_sample": "log_variants",
+ "space": "restricted",
+ "space_ranges": {
+  "population_size": [
+   25.0,
+   50.0,
+   false
+  ],
+  "elite_share": [
+   0.05,
+   0.5,
+   false
+  ],
+  "random_share": [
+   0.0,
+   0.3,
+   false
+  ],
+  "tournament_share": [
+   0.4,
+   1.0,
+   false
+  ],
+  "tournament_mutation_rate": [
+   0.4,
+   1.0,
+   false
+  ],
+  "crossover_probability": [
+   0.3,
+   1.0,
+   false
+  ],
+  "log_filtering": [
+   0.0005,
+   0.03,
+   true
+  ],
+  "coverage": [
+   0.75,
+   1.0,
+   false
+  ],
+  "min_support": [
+   0.002,
+   0.01,
+   false
+  ],
+  "activity_floor": [
+   0.0,
+   0.1,
+   false
+  ]
+ },
+ "n_trials": 1000,
+ "unit": "trials",
+ "n_start": 100,
+ "max_seeds": 6,
+ "chosen": 785,
+ "incumbent": 681
+}

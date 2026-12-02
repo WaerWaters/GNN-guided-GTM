@@ -1,4 +1,5 @@
 import random
+import time
 from typing import List
 from src.ProcessTree import ProcessTree, Operator
 from src.RandomTreeGenerator import BottomUpRandomBinaryGenerator
@@ -43,7 +44,7 @@ def _normal_form(node: ProcessTree):
 def _form_text(form) -> str:
     if form[0] == "leaf":
         return form[1]
-    return f"{form[0]}(" + ",".join(_form_text(k) for k in form[1]) + ")"
+    return f"{form[0]}(" + ",".join([_form_text(k) for k in form[1]]) + ")"
 
 
 def canonical(tree: ProcessTree) -> str:
@@ -52,31 +53,30 @@ def canonical(tree: ProcessTree) -> str:
 
 
 class TournamentMutator:
-    """Makes the next population of our version of GTM (see generate_new_population)."""
+    """Makes the populations of our version of GTM: the first one (first_population) and every next one
+    (generate_new_population). Every population after the first is a set: no two trees have the same canonical
+    form."""
 
-    def __init__(self, random_creation_rate: float, elite_rate: float, tournament_size: float,
-                 tournament_mutation_rate: float, crossover_probability: float, max_child_attempts: int = 100):
+    def __init__(self, elite_count: int, random_count: int, tournament_size: int, tournament_mutation_rate: float,
+                 crossover_probability: float):
         """
-        random_creation_rate, elite_rate: shares of the population size; int(rate * population size) random and
-            elite trees start each new population.
-        tournament_size: share of the population size; a tournament has int(tournament_size * population size) trees.
-        tournament_mutation_rate: probability that an attempt at a child mutates it.
-        crossover_probability: probability that a child is the crossover of the two best trees of its tournament;
-            otherwise it is a copy of the best of them.
-        max_child_attempts: the most attempts at a new child (default 100). If none of them gives a tree that is
-            new, the last attempt is added anyway (a duplicate), so a generation always ends: without a limit the
-            loop never ends when every mutation of the child already exists (small logs, few activities).
+        elite_count, random_count: the number of elite and of new random trees that start each new population
+            (EliteCount and RandomCount; together at most the population size).
+        tournament_size: the number of trees in a tournament (TournamentSize, 2 to the population size).
+        tournament_mutation_rate: probability that a crossover child is mutated (MutationProbability); a child
+            without crossover is always mutated.
+        crossover_probability: probability that a child is the crossover of the two best trees of its tournament
+            (CrossoverProbability); otherwise it is a mutation of the best of them.
         """
         self.event_log = None
-        self.random_creation_rate = random_creation_rate
-        self.elite_rate = elite_rate
-        self.tournament_size = tournament_size
+        self.elite_count = int(elite_count)
+        self.random_count = int(random_count)
+        self.tournament_size = int(tournament_size)
         self.tournament_mutation_rate = tournament_mutation_rate
         self.crossover_probability = crossover_probability
-        self.max_child_attempts = max(1, int(max_child_attempts))
-        # number of children and of mutation attempts (all attempts, also rejected ones)
-        self.ours_stats = {"children": 0, "attempts": 0, "max_attempts": 0, "rejected_same_as_parent": 0,
-                           "rejected_duplicate": 0, "gave_up": 0}
+        # counts over the whole run
+        self.ours_stats = {"children": 0, "tournaments": 0, "rejected_same_as_parent": 0, "rejected_duplicate": 0,
+                           "first_inductive": 0, "first_repeats": 0}
 
     def set_event_log(self, event_log: EventLog):
         self.event_log = event_log
@@ -245,70 +245,81 @@ class TournamentMutator:
             
         return new_tree
 
-    def generate_new_population(self, old_population: Population) -> Population:
+    def first_population(self, generator, event_log: EventLog, population_size: int) -> Population:
+        """
+        The first population: the inductive miner run population_size times, each time on a small random sample of
+        `event_log` (generator.generate_tree; the filtered log L_f, see GeneticAlgorithm.run). The miner often gives
+        the same model (canonical form) from different samples; such a repeat is kept as the same tree object as
+        the first one, so each different tree is evaluated only once (Objective.evaluate_population skips trees
+        whose objective is known). From the second generation on, every population is a set.
+        ours_stats: first_inductive (different miner trees), first_repeats (repeats among its runs).
+        """
+        trees, first = [], {}
+        for _ in range(population_size):
+            tree = generator.generate_tree(event_log)
+            text = canonical(tree)
+            if text not in first:
+                first[text] = tree
+            trees.append(first[text])
+        self.ours_stats["first_inductive"] += len(first)
+        self.ours_stats["first_repeats"] += population_size - len(first)
+        return Population(trees)
+
+    def generate_new_population(self, old_population: Population, population_size: int,
+                                deadline: float = None) -> Population:
         """
         One generation (the thesis' pseudo code):
-          1. the new population starts with the int(elite_rate * population size) best trees and
-             int(random_creation_rate * population size) new random trees; a tree that is the same model as one
-             already added (same canonical form) is left out;
-          2. until the population is full: a tournament of int(tournament_size * population size) trees from the
-             old population gives the two best as parents; with crossover_probability the child is their
-             crossover, otherwise a copy of the best parent;
-          3. repeat: with tournament_mutation_rate, one random mutation is applied to a copy of that child
-             (every attempt starts again from the same child; without mutation the child itself is taken), until
-             the result is not the same model as the best parent and not the same model as a tree already in the
-             new population, or max_child_attempts attempts (default 100) were made; then the last attempt is added
-             even though it is not new (counted in ours_stats["gave_up"]).
+          1. the new population starts with the elite_count best trees and random_count new random trees (together
+             at most population_size); a tree that is the same model as one already added (same canonical form) is
+             left out;
+          2. the rest is filled by tournaments: tournament_size random trees of the old population give the two
+             best as parents; with crossover_probability the child is their crossover, then mutated with
+             tournament_mutation_rate; otherwise the child is a mutation of the best parent;
+          3. a child that is the same model as the best parent or as a tree already in the new population is not
+             added, and the next tournament is held.
+        The generation ends when the population is full, or when time.time() reaches `deadline` (the run's time
+        limit; on a log with very few activities the parents may not have enough different children to fill it).
         """
         old = old_population.get_population()
-        population_size = len(old)
         new_population = Population([])
         new_texts = set()
 
-        def add(tree, force=False):
+        def add(tree):
             text = canonical(tree)
-            if text in new_texts and not force:
+            if text in new_texts:
                 return False
             new_population.add_tree(tree)
             new_texts.add(text)
             return True
 
-        for tree in old_population.get_best_trees(int(self.elite_rate * population_size)):
+        n_elite = min(self.elite_count, population_size, len(old))
+        n_random = min(self.random_count, population_size - n_elite)
+        for tree in old_population.get_best_trees(n_elite):
             add(tree)
-        for tree in self.random_creation(int(self.random_creation_rate * population_size)):
+        for tree in self.random_creation(n_random):
             add(tree)
 
-        k = int(self.tournament_size * population_size)
-        while len(new_population) < population_size:
+        k = min(max(self.tournament_size, 1), len(old))
+        while len(new_population) < population_size and (deadline is None or time.time() < deadline):
+            self.ours_stats["tournaments"] += 1
             sample = random.sample(old, k=k)
-            parent1, parent2 = sorted(sample, key=lambda tree: tree.get_fitness(), reverse=True)[:2]
+            best = sorted(sample, key=lambda tree: tree.get_fitness(), reverse=True)[:2]
+            parent1, parent2 = best[0], best[-1]
             if random.random() < self.crossover_probability:
-                child_crossover = self.crossover(parent1, parent2)
-            else:
-                child_crossover = deep_copy_tree(parent1)
-            parent_text = canonical(parent1)
-            attempts = 0
-            while True:
-                attempts += 1
-                child = child_crossover
+                child = self.crossover(parent1, parent2)  # a new tree (copies of the parents)
                 if random.random() < self.tournament_mutation_rate:
-                    child = self.mutate(child_crossover)  # a mutated copy; child_crossover stays as it is
-                text = canonical(child)
-                if text == parent_text:
-                    self.ours_stats["rejected_same_as_parent"] += 1
-                elif text in new_texts:
-                    self.ours_stats["rejected_duplicate"] += 1
-                else:
-                    break
-                if attempts >= self.max_child_attempts:  # no new tree found: add the last attempt anyway
-                    self.ours_stats["gave_up"] += 1
-                    break
-            if child is parent1 or child is parent2:  # crossover can hand back a parent itself: add a copy
-                child = deep_copy_tree(child)
-            add(child, force=True)
+                    child = self.mutate(child)
+            else:
+                child = self.mutate(parent1)  # a mutated copy
+            text = canonical(child)
+            if text == canonical(parent1):
+                self.ours_stats["rejected_same_as_parent"] += 1
+                continue
+            if text in new_texts:
+                self.ours_stats["rejected_duplicate"] += 1
+                continue
+            add(child)
             self.ours_stats["children"] += 1
-            self.ours_stats["attempts"] += attempts
-            self.ours_stats["max_attempts"] = max(self.ours_stats["max_attempts"], attempts)
         return new_population
 
 

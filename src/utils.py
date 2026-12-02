@@ -12,28 +12,28 @@ OBJECTIVE_WEIGHTS = {
 }
 
 
-def build_hyperparameters(population_size: int, elite_rate: float, random_creation_rate: float, tournament_rate: float,
-                          tournament_size: float, tournament_mutation_rate: float, crossover_probability: float,
-                          log_filtering: float, coverage: float, min_support: float, activity_floor: float) -> dict:
+def build_hyperparameters(population_size: int, elite_count: int, random_count: int, tournament_size: int,
+                          tournament_mutation_rate: float, crossover_probability: float, log_filtering: float,
+                          coverage: float, min_support: float, activity_floor: float) -> dict:
     """
     The keyword arguments of Discovery.genetic_algorithm for one setting of the hyperparameters.
 
-    elite_rate, random_creation_rate and tournament_rate are scaled to sum to 1 (as the Bayesian optimization
-    samples them); each generation then starts with int(elite_rate * population_size) elite trees and
-    int(random_creation_rate * population_size) random trees, and the tournaments fill the rest of the population.
-    tournament_size is a share of population_size; log_filtering is the share of the traces each tree of the first
-    population is discovered from.
+    Each generation starts with elite_count elite trees and random_count random trees (together at most
+    population_size; a larger sum is cut back, random trees first), and the tournaments fill the rest of the
+    population. tournament_size is the number of trees in a tournament (2 to population_size). log_filtering is
+    the initial sampling rate: the share of the log each tree of the first population is discovered from.
+    coverage, min_support and activity_floor are the variant filter (Filtering.filter_eventlog_rates).
     """
-    total = random_creation_rate + elite_rate + tournament_rate
-    if total <= 0:  # all three 0: equal shares
-        random_creation_rate = elite_rate = tournament_rate = 1.0
-        total = 3.0
+    population_size = int(population_size)
+    elite_count = max(0, min(int(elite_count), population_size))
+    random_count = max(0, min(int(random_count), population_size - elite_count))
+    tournament_size = max(2, min(int(tournament_size), population_size))
     return {
         "population_size": population_size,
         "generator": InductiveNoiseInjectionGenerator(log_filtering),
         "mutator": TournamentMutator(
-            random_creation_rate=random_creation_rate / total,
-            elite_rate=elite_rate / total,
+            elite_count=elite_count,
+            random_count=random_count,
             tournament_size=tournament_size,
             tournament_mutation_rate=tournament_mutation_rate,
             crossover_probability=crossover_probability,
@@ -45,20 +45,25 @@ def build_hyperparameters(population_size: int, elite_rate: float, random_creati
     }
 
 
+def hyperparameters_from_row(row: dict) -> dict:
+    """The arguments of build_hyperparameters from a row of a CSV file such as best_parameters.csv (other columns
+    are ignored)."""
+    missing = [k for k in ("population_size", "elite_count", "random_count", "tournament_size",
+                           "tournament_mutation_rate", "crossover_probability", "log_filtering", "coverage",
+                           "min_support", "activity_floor") if row.get(k) in (None, "")]
+    if missing:
+        raise ValueError(f"the hyperparameters miss {missing} (files of the versions before 24 Nov 2026 have rates "
+                         f"instead of counts and are no longer read)")
+    return dict(population_size=int(float(row['population_size'])), elite_count=int(float(row['elite_count'])),
+                random_count=int(float(row['random_count'])), tournament_size=int(float(row['tournament_size'])),
+                tournament_mutation_rate=float(row['tournament_mutation_rate']),
+                crossover_probability=float(row['crossover_probability']),
+                log_filtering=float(row['log_filtering']), coverage=float(row['coverage']),
+                min_support=float(row['min_support']), activity_floor=float(row['activity_floor']))
+
+
 def load_hyperparameters_from_csv(path: str) -> dict:
     """Reads the hyperparameters (one row) from a CSV file such as best_parameters.csv; other columns are ignored."""
     with open(path, 'r') as file:
         row = next(csv.DictReader(file))
-    return build_hyperparameters(
-        population_size=int(row['population_size']),
-        elite_rate=float(row['elite_rate']),
-        random_creation_rate=float(row['random_creation_rate']),
-        tournament_rate=float(row['tournament_rate']),
-        tournament_size=float(row['tournament_size']),
-        tournament_mutation_rate=float(row['tournament_mutation_rate']),
-        crossover_probability=float(row['crossover_probability']),
-        log_filtering=float(row['log_filtering']),
-        coverage=float(row['coverage']),
-        min_support=float(row['min_support']),
-        activity_floor=float(row['activity_floor']),
-    )
+    return build_hyperparameters(**hyperparameters_from_row(row))

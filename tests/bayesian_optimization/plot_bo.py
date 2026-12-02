@@ -1,4 +1,5 @@
-"""Figures of the Bayesian optimization (run_bo.py). Reads results_bo/trials.csv and results_bo/study.db.
+"""Figures of the old Bayesian optimization studies (Optuna; their run_bo.py was removed on 1 Dec 2026). Reads
+results_bo/trials.csv and results_bo/study.db.
 
 Writes in results_bo/:
     history.png/.pdf                 score of every trial (mean over the logs) and the best score so far
@@ -29,7 +30,8 @@ LABEL = {"population_size": "Population\nsize", "elite_rate": "Elite\nrate", "ra
          "tournament_rate": "Tournament\nrate", "tournament_size": "Tournament\nsize",
          "log_filtering": "Initial\nsampling", "tournament_mutation_rate": "Mutation\nprobability",
          "crossover_probability": "Crossover\nprobability", "coverage": "Coverage",
-         "min_support": "Min\nsupport", "floor": "Floor", "activity_floor": "Floor"}
+         "min_support": "Min\nsupport", "floor": "Floor", "activity_floor": "Floor",
+         "max_child_attempts": "Retry\nattempts"}
 
 
 def load(out_dir):
@@ -85,7 +87,7 @@ def parallel(rows, out_dir, key, name, top_share, title):
     for i, p in enumerate(params):
         lo, hi, kind = C.SPACE[p]
         ax.axvline(i, color="#999999", linewidth=0.8)
-        fmt = (lambda v: f"{v:.0f}") if kind == "int" else (lambda v: f"{v:.2f}")
+        fmt = (lambda v: f"{v:.0f}") if kind.startswith("int") else (lambda v: f"{v:.3g}")
         ax.text(i, -0.06, fmt(lo), ha="center", va="top", fontsize=8, color="#555555")
         ax.text(i, 1.04, fmt(hi), ha="center", va="bottom", fontsize=8, color="#555555")
     ax.set_xticks(range(len(params)))
@@ -126,6 +128,7 @@ def main():
     ap.add_argument("--top-share", type=float, default=0.1, help="share of the trials in the parallel coordinates")
     args = ap.parse_args()
     C.set_logs(C.logs_of(args.out_dir))
+    C.use_space_of(args.out_dir)
     rows = load(args.out_dir)
     if not rows:
         sys.exit("no finished trials yet")

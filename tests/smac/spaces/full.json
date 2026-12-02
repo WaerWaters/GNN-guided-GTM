@@ -1,0 +1,13 @@
+{
+  "description": "The given search space (A_ext's ranges).",
+  "population_size": [20, 60],
+  "elite_share": [0.0, 1.0],
+  "random_share": [0.0, 1.0],
+  "tournament_share": [0.0, 1.0],
+  "tournament_mutation_rate": [0.01, 1.0],
+  "crossover_probability": [0.0, 1.0],
+  "log_filtering": [0.0, 0.10],
+  "coverage": [0.0, 1.0],
+  "min_support": [0.0, 0.010],
+  "activity_floor": [0.0, 0.20]
+}

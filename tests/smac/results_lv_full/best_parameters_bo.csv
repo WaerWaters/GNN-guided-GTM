@@ -1,0 +1,2 @@
+population_size,elite_count,random_count,tournament_size,tournament_mutation_rate,crossover_probability,log_filtering,coverage,min_support,activity_floor,first_population,first_sample
+60,10,8,21,0.9418,0.5516,0.0007692,0.9472,0.005181,0.117,dedup,log_variants

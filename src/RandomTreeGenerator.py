@@ -59,38 +59,17 @@ class BottomUpRandomBinaryGenerator:
         return population
         
 class InductiveNoiseInjectionGenerator:
-    """The first population: each tree is discovered by the inductive miner on a random sample of
-    `log_filtering` of the traces (plus a trace for every activity the sample misses)."""
+    """Trees for the first population: the inductive miner on a random sample of `log_filtering` of the traces (at
+    least one; plus a trace for every activity the sample misses). TournamentMutator.first_population calls it
+    PopulationSize times."""
     def __init__(self, log_filtering: float):
         self.log_filtering = log_filtering
 
-    def generate_injection_model(self, eventlog: EventLog) -> ProcessTree:
+    def generate_tree(self, eventlog: EventLog) -> ProcessTree:
         filtered_log = Filtering.filter_eventlog_random(eventlog, self.log_filtering, include_all_activities=True)
         pm4py_log = filtered_log.to_pm4py()
 
         # use pm4py to generate the process tree by inductive miner on the pm4py log
         process_tree = pm4py.discover_process_tree_inductive(pm4py_log)
         # convert pm4py process tree to our ProcessTree object
-        process_tree = ProcessTree.from_pm4py(process_tree)
-
-        return process_tree
-
-    def generate_population(self, event_log: EventLog, n: int) -> List[ProcessTree]:
-        """
-        Generates a population of process trees by injecting noise into the event log.
-        """
-        trees = []
-        for _ in range(n):
-            tree = self.generate_injection_model(event_log)
-            trees.append(tree)
-        
-        if len(trees) < n:
-            generator = BottomUpRandomBinaryGenerator()
-            unique_activities = event_log.unique_activities()
-
-        while(len(trees) < n):
-            tree = generator._generate_naive_binary_tree(unique_activities)
-            trees.append(tree)
-
-        population = Population(trees)
-        return population
+        return ProcessTree.from_pm4py(process_tree)

@@ -1,11 +1,10 @@
-"""Shared code of the Bayesian optimization (run_bo.py, check_top.py, plot_bo.py).
+"""Shared code of the test scripts (tests/smac, tests/validation, tests/convergence) and of the figures of the old
+Optuna studies (plot_bo.py; their search space SPACE with rates).
 
-One GTM run = our version of GTM (src/, the thesis' pseudo code) with one set of hyperparameters on one event log:
-variant filtering with coverage, min_support and the activity floor, crossover with a probability (otherwise a copy
-of the best parent), the repeated mutation step (at most 100 attempts per child), the initial population from
-InductiveNoiseInjectionGenerator, the objective weights of the GTM paper (src/utils.py).
-Its score is GTM's objective (0-100) of the returned tree on the FULL event log, computed with the C++ replay, as in
-the GTM paper's hyperparameter search.
+One GTM run (run_one) = our version of GTM (src/) with one setting of the hyperparameters (counts, as in
+best_parameters.csv) on one event log. Its score is GTM's objective (0-100) of the returned tree on the FULL event
+log, computed with the C++ replay, as in the GTM paper's hyperparameter search; optionally also the pm4py metrics.
+Also: the number of physical cores, one thread per worker, CSV helpers.
 """
 import csv
 import os
@@ -23,7 +22,7 @@ if ROOT not in sys.path:
 # the BO's logs: the three of the GTM paper's hyperparameter search, plus BPIC14_f (BPI Challenge 2014 incident
 # activity log as filtered by Augusto et al. 2019; 41,353 cases with a long tail of 14,948 variants, so the cap of
 # the variant filtering matters). None of them is a benchmark log. A study uses all four by default, or the ones given
-# with run_bo.py --logs (e.g. only the paper's three); the choice is kept in the study's settings.json.
+# with the old run_bo.py --logs (e.g. only the paper's three); the choice is kept in the study's settings.json.
 ALL_LOGS = {
     "2013-cp": "BPI_Challenge_2013_closed_problems.xes",
     "2012": "BPI_Challenge_2012.xes",
@@ -53,9 +52,23 @@ def logs_of(out_dir, default=None):
         if logs:
             return list(logs)
     return list(default) if default else list(ALL_LOGS)
+
+
+def use_space_of(out_dir):
+    """Use the search space the study in out_dir was run with (its settings.json), e.g. for its figures."""
+    import json
+    path = os.path.join(out_dir, "settings.json")
+    if os.path.exists(path):
+        with open(path) as fh:
+            space = json.load(fh).get("space") or {}
+        for name, (lo, hi, kind) in space.items():
+            if name in SPACE:
+                SPACE[name] = (lo, hi, kind)
+
+
 OBJECTIVE = {"simplicity": 10, "refined_simplicity": 10, "ftr_fitness": 50, "ftr_precision": 30}  # = src/utils.py
 
-# search space: name -> (low, high, kind)
+# search space: name -> (low, high, kind); kinds ending in "_log" are searched on a log scale
 SPACE = {
     "population_size": (20, 60, "int"),
     "elite_rate": (0.0, 1.0, "float"),
@@ -63,11 +76,10 @@ SPACE = {
     "tournament_rate": (0.0, 1.0, "float"),
     "tournament_size": (0.10, 0.30, "float"),
     "log_filtering": (0.0, 0.10, "float"),          # initial sampling rate of the GTM paper
-    "tournament_mutation_rate": (0.01, 1.00, "float"),  # mutation probability (above 0: at 0 the repeat loop
-                                                     # never ends when the child is a duplicate)
+    "tournament_mutation_rate": (0.01, 1.00, "float"),  # mutation probability (as in A_ext's study)
     "crossover_probability": (0.00, 1.00, "float"),
     "coverage": (0.00, 1.00, "float"),               # variant filtering: share of cases to cover
-    "min_support": (0.0, 0.010, "float"),            # variant filtering: least share of cases per variant
+    "min_support": (0.0, 0.010, "float"),            # variant filtering: least share of cases per variant (the cap)
     "floor": (0.0, 0.20, "float"),                   # variant filtering: the activity floor
 }
 PARAMS = list(SPACE)
@@ -189,7 +201,7 @@ def run_one(task):
     """One GTM run. task = dict(log, params, seed, logs_dir, time_limit, stagnation_limit, pm4py_metrics,
     eval_timeout). Returns a dict with the score (objective on the full log, 0-100) and run information."""
     import numpy as np
-    from src.utils import build_hyperparameters
+    from src.utils import build_hyperparameters, hyperparameters_from_row
     from src.GeneticAlgorithm import GeneticAlgorithm
     from src.SupressPrints import SuppressPrints
 
@@ -199,18 +211,16 @@ def run_one(task):
         el = _load(task["logs_dir"], log)
         random.seed(seed)
         np.random.seed(seed)
-        hp = build_hyperparameters(
-            population_size=int(p["population_size"]), elite_rate=p["elite_rate"],
-            random_creation_rate=p["random_creation_rate"], tournament_rate=p["tournament_rate"],
-            tournament_size=p["tournament_size"], tournament_mutation_rate=p["tournament_mutation_rate"],
-            crossover_probability=p["crossover_probability"], log_filtering=p["log_filtering"],
-            coverage=p["coverage"], min_support=p["min_support"], activity_floor=p["floor"])
+        hp = build_hyperparameters(**hyperparameters_from_row(p))
         ga = GeneticAlgorithm()
         t0 = time.time()
         with SuppressPrints():
             tree = ga.run(eventlog=el, stagnation_limit=task["stagnation_limit"], time_limit=task["time_limit"], **hp)
         out["time_s"] = round(time.time() - t0, 2)
         out["generations"] = len(ga.monitor.generations)
+        stats = getattr(hp["mutator"], "ours_stats", {})
+        out["first_inductive"] = stats.get("first_inductive", "")  # different trees of the inductive miner in P1
+        out["first_repeats"] = stats.get("first_repeats", "")      # repeated trees among its runs
         out["stopped_by"] = "time" if out["time_s"] >= task["time_limit"] - 0.5 else "stagnation"
         # None if the time limit came before the first population was scored (e.g. a filter that keeps thousands of
         # variants): the run still gets its score on the full log below, so the BO learns that the setting is bad

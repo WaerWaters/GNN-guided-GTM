@@ -1,30 +1,32 @@
-"""Validation of BO settings on logs that are in neither the BO nor the benchmark, so choosing between settings
-does not use the test set. Each version is a BO study folder (with best_parameters_bo.csv from check_top.py), and is
-run with exactly that setting; the first version is the base of the paired tests.
+"""Validation of tuned settings on logs that are in neither the tuning nor the benchmark, so choosing between settings
+does not use the test set; with --log-set benchmark the same on the 10 benchmark logs. Each version is a study folder
+with best_parameters_bo.csv (e.g. tests/smac/results_lv_restricted from tests/smac/tune.py) and is run with exactly that
+setting and the repository's src/; the first version is the base of the paired tests.
 
-Versions (--versions NAME=FOLDER ..., folders in tests/bayesian_optimization). Default:
-    A_ext  results_bo_floor_A_extended   the baseline (best_parameters.csv), BO on the four logs (with BPIC14_f)
-Add the study of a new version after it to compare them, e.g. --versions A_ext=results_bo_floor_A_extended new=results_bo_new
+Versions (--versions NAME=FOLDER ..., FOLDER relative to the repository, to tests/bayesian_optimization for the old
+Optuna studies, or absolute). Default: restricted=tests/smac/results_lv_restricted (the setting of best_parameters.csv).
+Columns of earlier versions' settings (first_sample, first_population) are ignored: the code is fixed to the
+baseline.
+Settings files of the versions before 24 Nov 2026 (rates instead of counts) are no longer run.
 
-Validation logs (event_logs/bo_candidates): BPIC15_1f-5f (BPI Challenge 2015 municipalities 1-5, filtered by Augusto
-et al. 2019; 62-82 activities), Receipt (WABO receipt phase; 27 activities) and Hospital Billing (100,000 cases).
-Runs: --seeds seeds (default 11), 60 s time limit, stagnation limit 50, pm4py metrics on the full log (30-minute timeout
-per metric by default).
+Validation logs (event_logs/bo_candidates): BPIC15_1f, 2f, 4f, 5f (BPI Challenge 2015 municipalities, filtered by
+Augusto et al. 2019; 65-82 activities), Receipt (WABO receipt phase; 27 activities) and Hospital Billing (100,000
+cases). BPIC15_3f is a tuning log since the SMAC tuning (--logs chooses). Runs: --seeds seeds (default 11), 60 s time
+limit, stagnation limit 50, pm4py metrics on the full log (30-minute timeout per metric by default).
 
-Outputs in results_validation_AE/ (next to this file; --out-dir to change):
+Outputs (--out-dir; default results_validation or results_benchmark next to this file):
     table_runs.csv                      one row per run (resumable: running the command again skips finished runs)
     table_summary_mean/median.csv/.md   per log and version, with consistency (share of runs with F1 >= 0.85, 0.90, 0.95)
     stats.md                            the settings of each version; paired Wilcoxon tests against the first version
-                                        (same log and seed); mean rank on F1; variants kept per log
+                                        (same log and seed); mean rank on F1; variants kept per log; first population
     variants_kept.png/.pdf              variants each version keeps per log
-    rules.csv, rules_<version>.png/.pdf what coverage, cap and floor keep on each validation log, per version
-Memory: every run gets a fresh process, and runs are only started while their memory fits the budget.
-
-With --log-set benchmark the same is done on the 10 benchmark logs (event_logs/test) into results_benchmark/.
+    rules.csv, rules_<version>.png/.pdf what coverage, cap and floor keep on each log, per version
+Memory: every run gets a fresh process, and runs are only started while their estimated memory fits the budget
+(--memory-gb x --memory-share): a log's highest measured peak (its finished runs, or --memory-from) x --mem-margin.
 
 Usage (from the repository root):
-    python tests/validation/run_validation.py
-    python tests/validation/run_validation.py --versions old=results_bo_floor_A new=results_bo_floor_A_extended --out-dir tests/validation/results_validation_A
+    python tests/validation/run_validation.py --logs BPIC15_1f BPIC15_2f BPIC15_4f BPIC15_5f Receipt HospBilling
+    python tests/validation/run_validation.py --log-set benchmark --versions a=tests/smac/results_lv_restricted b=FOLDER
     python tests/validation/run_validation.py --plot-only
 """
 import argparse
@@ -58,40 +60,61 @@ BENCHMARK_LOGS = {
     "2020-pl": "PermitLog.xes", "2013-i": "BPI_Challenge_2013_incidents.xes",
     "2019": "BPI_Challenge_2019.xes", "2017": "BPI Challenge 2017.xes",
 }
-LOG_SETS = {"validation": (VALIDATION_LOGS, "bo_candidates", "results_validation_AE"),
+LOG_SETS = {"validation": (VALIDATION_LOGS, "bo_candidates", "results_validation"),
             "benchmark": (BENCHMARK_LOGS, "test", "results_benchmark")}
 FILES = dict(VALIDATION_LOGS, **BENCHMARK_LOGS)  # every log's file name (worker processes look up here)
 LOGS = dict(VALIDATION_LOGS)  # the logs of this run (--log-set); set in main()
 RULE_LOGS = dict(LOGS)
 RULE_FIELDS = ["log", "version", "coverage_rate", "min_support", "floor_rate", "cases", "variants",
                "coverage", "cap", "floor", "kept"]
-DEFAULT_VERSIONS = ["A_ext=results_bo_floor_A_extended"]
+DEFAULT_VERSIONS = ["restricted=tests/smac/results_lv_restricted"]
 PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#e87ba4", "#7a5af5", "#c9a227"]
 MARKERS = ["o", "s", "^", "D", "v", "P"]
 # filled in main() from --versions
 VERSIONS, LABEL, COLOR, MARKER = {}, {}, {}, {}
 BASE, NEWS = None, ()
 TABLE_FIELDS = ["log", "version", "seed", "status", "f1", "fitness", "precision", "generalization", "simplicity",
-                "objective", "variants_kept", "generations", "time_s", "children", "attempts", "max_attempts", "gave_up",
-                "peak_mem_gb", "error"]
+                "objective", "variants_kept", "generations", "time_s", "children", "peak_mem_gb", "error",
+                "full_objective", "tournaments",
+                "rejected_same_as_parent", "rejected_duplicate", "first_inductive", "first_repeats"]
 CONSISTENCY = (0.85, 0.90, 0.95)  # consistency columns: share of runs with F1 >= each threshold
 CONS_COLS = [f"Consistency (F1 \u2265 {t:.2f})" for t in CONSISTENCY]
-METRICS = ["f1", "fitness", "precision", "generalization", "simplicity", "objective", "time_s"]
+# objective: GTM's objective of the final tree on the version's own filtered log (only comparable within a version);
+# full_objective: the same objective on the full log (comparable between versions; empty in older result files)
+METRICS = ["f1", "fitness", "precision", "generalization", "simplicity", "full_objective", "objective", "time_s"]
 HEAD = {"f1": "F1-score", "fitness": "Fitness", "precision": "Precision", "generalization": "Generalization",
-        "simplicity": "Simplicity", "objective": "Objective Fitness", "time_s": "Time (s)"}
-SETTING_KEYS = ["population_size", "elite_rate", "random_creation_rate", "tournament_rate", "tournament_size",
-                "log_filtering", "tournament_mutation_rate", "crossover_probability", "coverage", "min_support",
-                "activity_floor"]
+        "simplicity": "Simplicity", "full_objective": "Objective (full log)", "objective": "Objective (filtered log)",
+        "time_s": "Time (s)"}
+# the columns of a setting (best_parameters.csv)
+SETTING_KEYS = ["population_size", "elite_count", "random_count", "tournament_size", "tournament_mutation_rate",
+                "crossover_probability", "log_filtering", "coverage", "min_support", "activity_floor"]
 
 
 def load_settings(path, version):
-    """The chosen setting of a study (best_parameters_bo.csv from check_top.py)."""
+    """The chosen setting of a study (best_parameters_bo.csv): the CSV row with the known columns, as text."""
     with open(path, newline="", encoding="utf-8") as fh:
         row = next(csv.DictReader(fh))
-    s = {"population_size": int(float(row["population_size"]))}
-    for k in SETTING_KEYS[1:]:
-        s[k] = float(row[k])
-    return s
+    return {k: row[k] for k in SETTING_KEYS if row.get(k) not in (None, "")}
+
+
+def hp_arguments(settings):
+    """The arguments of src/utils.build_hyperparameters for a setting (from load_settings)."""
+    from src.utils import hyperparameters_from_row
+    return hyperparameters_from_row(settings)
+
+
+def study_folder(version, folder):
+    """A version's study folder: absolute, relative to the repository, or (the old Optuna studies) relative to
+    tests/bayesian_optimization."""
+    if "@" in folder:
+        sys.exit(f"version {version}: running another copy of the code (@CODE) is no longer supported; the frozen "
+                 f"baselines were removed (check out the old commit instead)")
+    if os.path.isabs(folder):
+        return folder
+    for base in (ROOT, os.path.join(ROOT, "tests", "bayesian_optimization")):
+        if os.path.isdir(os.path.join(base, folder)):
+            return os.path.join(base, folder)
+    return os.path.join(ROOT, folder)
 
 
 def rate_rule_parts(el, coverage, min_support, activity_floor):
@@ -121,6 +144,7 @@ def run_rules(task):
         with SuppressPrints():
             el = FileLoader.load_eventlog(os.path.join(task["logs_dir"], FILES[task["log"]]))
         for v, s in task["all_settings"].items():
+            s = {k: float(s[k]) for k in ("coverage", "min_support", "activity_floor")}  # settings are text
             parts = rate_rule_parts(el, s["coverage"], s["min_support"], s["activity_floor"])
             out["rows"].append(dict(log=task["log"], version=v, coverage_rate=s["coverage"],
                                     min_support=s["min_support"], floor_rate=s["activity_floor"],
@@ -137,6 +161,7 @@ def run(task):
         return run_rules(task)
     import numpy as np
     from src.FileLoader import FileLoader
+    from src.Objective import Objective
     from src.utils import build_hyperparameters
     from src.GeneticAlgorithm import GeneticAlgorithm
     from src.SupressPrints import SuppressPrints
@@ -147,8 +172,7 @@ def run(task):
             el = FileLoader.load_eventlog(os.path.join(task["logs_dir"], FILES[task["log"]]))
         random.seed(task["seed"])
         np.random.seed(task["seed"])
-        s = task["settings"]
-        hp = build_hyperparameters(**s)
+        hp = build_hyperparameters(**hp_arguments(task["settings"]))
         mutator = hp["mutator"]
         ga = GeneticAlgorithm()
         t0 = time.time()
@@ -156,9 +180,15 @@ def run(task):
             tree = ga.run(eventlog=el, stagnation_limit=task["stagnation_limit"], time_limit=task["time_limit"], **hp)
         out["time_s"] = round(time.time() - t0, 2)
         out["generations"] = len(ga.monitor.generations)
-        out["objective"] = round(tree.get_fitness(), 4)
+        fitness = tree.get_fitness()
+        out["objective"] = round(fitness, 4) if fitness is not None else ""
+        full = Objective(dict(C.OBJECTIVE))
+        with SuppressPrints():
+            full.set_event_log(el)
+            out["full_objective"] = round(full.fitness(tree), 4)
         out["variants_kept"] = len(ga.filtered_eventlog.traces)
-        out.update({k: mutator.ours_stats[k] for k in ("children", "attempts", "max_attempts", "gave_up")})
+        out.update({k: mutator.ours_stats.get(k, "") for k in (
+            "children", "tournaments", "rejected_same_as_parent", "rejected_duplicate", "first_inductive", "first_repeats")})
         out.update(C._pm4py_metrics(el, tree, task["eval_timeout"]))
     except Exception as e:
         out["status"] = "error"
@@ -191,9 +221,50 @@ def memory_limit_gb():
     return 16.0
 
 
+MEASURED = {}  # log -> the highest peak memory (GB) of its finished runs (learn_memory)
+
+
+def learn_memory(rows):
+    """Note the peak memory of finished runs (peak_mem_gb of table_runs.csv rows)."""
+    for r in rows:
+        try:
+            gb = float(r.get("peak_mem_gb") or "")
+        except (TypeError, ValueError):
+            continue
+        if r.get("log"):
+            MEASURED[r["log"]] = max(MEASURED.get(r["log"], 0.0), gb)
+
+
 def estimate_gb(task, args):
+    """Estimated memory of a run: the highest peak of the log's finished runs times --mem-margin, or, before any run
+    of the log has finished, .xes size times --mem-factor (about right for 2019, 25 % too high for 2017)."""
+    if task.get("kind") != "rules" and task["log"] in MEASURED:
+        return MEASURED[task["log"]] * getattr(args, "mem_margin", 1.05) + 0.2
     size_gb = os.path.getsize(os.path.join(task["logs_dir"], FILES[task["log"]])) / 1024 ** 3
     return 0.4 + size_gb * args.mem_factor
+
+
+def add_memory_options(ap):
+    ap.add_argument("--memory-gb", type=float, default=0, help="memory to plan with (default: the job's limit)")
+    ap.add_argument("--memory-share", type=float, default=0.8, help="share of that memory runs may use (default 0.8)")
+    ap.add_argument("--mem-factor", type=float, default=35,
+                    help="estimated memory of a run before one of its log has finished = .xes size times this (35)")
+    ap.add_argument("--mem-margin", type=float, default=1.05,
+                    help="estimated memory of a run = the highest measured peak of its log times this (1.05)")
+    ap.add_argument("--memory-from", nargs="*", default=[],
+                    help="table_runs.csv files of earlier runs whose measured peak memory to start from")
+
+
+def start_memory(args, own_rows):
+    """The measured peaks to start with: --memory-from files and this run's own finished runs."""
+    for path in args.memory_from:
+        if os.path.exists(path):
+            learn_memory(C.read_csv(path))
+    learn_memory(own_rows)
+    if MEASURED:
+        print("estimated memory per run from measured peaks: " + ", ".join(
+            f"{lg} {gb * args.mem_margin + 0.2:.1f} GB" for lg, gb in sorted(MEASURED.items(), key=lambda x: -x[1])
+            if gb >= 1), flush=True)
 
 
 # ------------------------------------------------------------------------------------------------ outputs
@@ -247,11 +318,14 @@ def table_outputs(args, rows):
             for c in fields[3:]:
                 v = r[c]
                 cells.append("-" if v == "" else (f"{100 * v:.0f} %" if c.startswith("Consistency") else
-                                                  f"{v:.1f}" if c.startswith("Time") else f"{v:.3f}"))
+                                                  f"{v:.1f}" if c.startswith("Time") else
+                                                  f"{v:.2f}" if c.startswith("Objective") else f"{v:.3f}"))
             md.append("| " + " | ".join(cells) + " |")
         note = (f"Each cell is the {agg_name.upper()} over the runs of that log and version "
                 f"({args.time_limit:.0f} s per run). Consistency (F1 >= t) = share of runs with F1 >= t. "
-                f"Average = mean of the per-log values.")
+                f"Objective (full log) = GTM's objective of the final tree on the whole log (comparable between "
+                f"versions); Objective (filtered log) = on the version's own filtered log (comparable only within a "
+                f"version). Average = mean of the per-log values.")
         with open(stem + ".md", "w", encoding="utf-8") as fh:
             fh.write("\n".join(md) + "\n\n" + note + "\n")
         if agg_name == "mean":
@@ -267,16 +341,16 @@ def wilcoxon_p(diffs):
 
 
 def stats_outputs(args, rows, settings):
-    lines = [f"# {'Benchmark' if LOGS is not None and 'RTF' in LOGS else 'Validation'} of BO settings", ""]
+    lines = [f"# {'Benchmark' if LOGS is not None and 'RTF' in LOGS else 'Validation'} of tuned settings", ""]
     lines += ["## Settings used (best_parameters_bo.csv of each study)", "",
               "| Version | " + " | ".join(SETTING_KEYS) + " |", "|---|" + "---|" * len(SETTING_KEYS)]
     for v, s in settings.items():
-        lines.append(f"| {v} | " + " | ".join(str(s[k]) for k in SETTING_KEYS) + " |")
+        lines.append(f"| {v} | " + " | ".join(str(s.get(k, "")) for k in SETTING_KEYS) + " |")
     by = {(r["log"], r["seed"], r["version"]): r for r in rows}
     lines += ["", f"## Paired tests against {BASE} (same log and seed, {args.time_limit:.0f} s runs)", "",
               "| Version | Metric | Mean difference | Pairs | p (Wilcoxon) |", "|---|---|---|---|---|"]
     for new in NEWS:
-        for m in ("f1", "precision", "fitness", "simplicity", "generalization", "objective"):
+        for m in ("f1", "precision", "fitness", "simplicity", "generalization", "full_objective"):
             diffs = []
             for (lg, sd, v), r in by.items():
                 if v == BASE and (lg, sd, new) in by:
@@ -314,6 +388,19 @@ def stats_outputs(args, rows, settings):
             cells.append("/".join(map(str, ks)) if ks else "-")
         if any(c != "-" for c in cells):
             lines.append(f"| {lg} | " + " | ".join(cells) + " |")
+    if any(r.get("first_repeats") not in (None, "") for r in rows):
+        lines += ["", "## First population: different trees of the inductive miner / repeats among its runs "
+                  "(mean over the runs)", "", "| Log | " + " | ".join(LABEL[v] for v in VERSIONS) + " |",
+                  "|---|" + "---|" * len(VERSIONS)]
+        for lg in LOGS:
+            cells = []
+            for v in VERSIONS:
+                rs = [r for r in rows if r["log"] == lg and r["version"] == v
+                      and r.get("first_repeats") not in (None, "")]
+                cells.append(f"{statistics.mean(float(r['first_inductive']) for r in rs):.1f} / "
+                             f"{statistics.mean(float(r['first_repeats']) for r in rs):.1f}" if rs else "-")
+            if any(c != "-" for c in cells):
+                lines.append(f"| {lg} | " + " | ".join(cells) + " |")
     text = "\n".join(lines) + "\n"
     with open(os.path.join(args.out_dir, "stats.md"), "w", encoding="utf-8") as fh:
         fh.write(text)
@@ -358,7 +445,7 @@ def current_rule_rows(args, settings):
     for r in rows:
         s = settings.get(r["version"])
         if s and all(
-                abs(float(r[a]) - s[b]) < 1e-12 for a, b in (("coverage_rate", "coverage"),
+                abs(float(r[a]) - float(s[b])) < 1e-12 for a, b in (("coverage_rate", "coverage"),
                                                                ("min_support", "min_support"),
                                                                ("floor_rate", "activity_floor"))):
             out.append(r)
@@ -377,6 +464,7 @@ def rules_figures(args, settings):
         rs = {r["log"]: r for r in rows if r["version"] == v}
         if not rs:
             continue
+        s = {k: float(s[k]) for k in ("coverage", "min_support", "activity_floor")}  # settings are text
         logs = sorted(rs, key=lambda lg: int(rs[lg]["variants"]))
         x = range(len(logs))
         lines = [("variants", "All variants", "#9a9a94", ":", 1.5, "o"),
@@ -422,28 +510,27 @@ def build_outputs(args, settings):
 
 # ------------------------------------------------------------------------------------------------ main
 def main():
-    bo = os.path.join(ROOT, "tests", "bayesian_optimization")
-    ap = argparse.ArgumentParser(description="Run BO settings on the validation logs (or, with --log-set benchmark, "
-                                             "the benchmark logs) and compare them.")
+    ap = argparse.ArgumentParser(description="Run tuned settings on the validation logs (or, with --log-set "
+                                             "benchmark, the benchmark logs) and compare them.")
     ap.add_argument("--log-set", choices=list(LOG_SETS), default="validation",
-                    help="validation: the 7 validation logs (default); benchmark: the 10 benchmark logs")
+                    help="validation: the validation logs (default); benchmark: the 10 benchmark logs")
     ap.add_argument("--logs-dir", default=None,
                     help="folder of the logs (default: event_logs/bo_candidates, or event_logs/test with --log-set benchmark)")
     ap.add_argument("--out-dir", default=None,
-                    help="default: results_validation_AE, or results_benchmark with --log-set benchmark (next to this file)")
+                    help="default: results_validation, or results_benchmark with --log-set benchmark (next to this file)")
     ap.add_argument("--versions", nargs="+", default=DEFAULT_VERSIONS,
-                    help="NAME=FOLDER of each version (folder of a BO study, relative to tests/bayesian_optimization or "
-                         "absolute); the first is the base of the paired tests")
+                    help="NAME=FOLDER of each version: FOLDER is a study with best_parameters_bo.csv (relative to "
+                         "the repository, to tests/bayesian_optimization, or absolute); the first version is the base "
+                         "of the paired tests")
     ap.add_argument("--logs", nargs="+", default=None, help="only these logs of the set")
     ap.add_argument("--seeds", type=int, default=11)
+    ap.add_argument("--seed-start", type=int, default=0,
+                    help="first seed (default 0): the runs use seeds seed-start ... seed-start + seeds - 1")
     ap.add_argument("--time-limit", type=float, default=60)
     ap.add_argument("--stagnation-limit", type=int, default=50)
     ap.add_argument("--eval-timeout", type=float, default=1800, help="seconds per pm4py metric (default 1800)")
     ap.add_argument("--workers", type=int, default=0, help="most GTM runs at the same time (default: all cores)")
-    ap.add_argument("--memory-gb", type=float, default=0, help="memory to plan with (default: the job's limit)")
-    ap.add_argument("--memory-share", type=float, default=0.8, help="share of that memory runs may use (default 0.8)")
-    ap.add_argument("--mem-factor", type=float, default=35,
-                    help="estimated memory of a run = .xes size times this (default 35)")
+    add_memory_options(ap)
     ap.add_argument("--skip-table", action="store_true", help="only the rules figures")
     ap.add_argument("--skip-rules", action="store_true", help="no rules figures")
     ap.add_argument("--plot-only", action="store_true")
@@ -467,24 +554,27 @@ def main():
         if "=" not in spec:
             sys.exit(f"--versions takes NAME=FOLDER, not {spec!r}")
         v, folder = spec.split("=", 1)
-        folder = folder if os.path.isabs(folder) else os.path.join(bo, folder)
+        folder = study_folder(v, folder)
         path = os.path.join(folder, "best_parameters_bo.csv")
         if not os.path.exists(path):
-            sys.exit(f"missing {path} (version {v}): run run_bo.py and check_top.py for that study first")
+            sys.exit(f"missing {path} (version {v}): run its tuning first")
         settings[v] = load_settings(path, v)
         logs = C.logs_of(folder, default=["?"])
         VERSIONS[v] = folder
         bo_logs = ("the paper's 3 logs" if sorted(logs) == sorted(C.PAPER_LOGS) else
                    "4 logs (with BPIC14_f)" if sorted(logs) == sorted(C.ALL_LOGS) else
                    "unknown logs" if logs == ["?"] else ", ".join(logs))
-        trials = ""
+        trials, tuner = "", "BO"
         try:
             import json
             with open(os.path.join(folder, "settings.json")) as fh:
-                trials = f", {json.load(fh)['n_trials']} trials"
+                study = json.load(fh)
+            if str(study.get("tuner", "")).startswith("SMAC"):  # tests/smac/tune.py
+                tuner = "SMAC"
+            trials = f", {study['n_trials']} {study.get('unit', 'runs' if tuner == 'SMAC' else 'trials')}"
         except (OSError, KeyError, ValueError):
             pass
-        LABEL[v] = f"{v}: BO on {bo_logs}{trials}"
+        LABEL[v] = f"{v}: {tuner} on {bo_logs}{trials}"
         COLOR[v], MARKER[v] = PALETTE[i % len(PALETTE)], MARKERS[i % len(MARKERS)]
     BASE, NEWS = list(VERSIONS)[0], tuple(list(VERSIONS)[1:])
     if args.plot_only:
@@ -496,11 +586,12 @@ def main():
         if not os.path.exists(os.path.join(args.logs_dir, RULE_LOGS[lg])):
             sys.exit(f"missing log {lg}: {os.path.join(args.logs_dir, RULE_LOGS[lg])}")
 
-    done = {(r["log"], r["version"], int(r["seed"])) for r in C.read_csv(os.path.join(args.out_dir, "table_runs.csv"))
-            if r["status"] in ("ok", "eval_timeout")}
+    own = C.read_csv(os.path.join(args.out_dir, "table_runs.csv"))
+    done = {(r["log"], r["version"], int(r["seed"])) for r in own if r["status"] in ("ok", "eval_timeout")}
+    start_memory(args, own)
     tasks = [dict(log=lg, version=v, seed=seed, logs_dir=args.logs_dir, settings=settings[v],
                   time_limit=args.time_limit, stagnation_limit=args.stagnation_limit, eval_timeout=args.eval_timeout)
-             for seed in range(args.seeds) for lg in args.logs for v in VERSIONS if (lg, v, seed) not in done]
+             for seed in range(args.seed_start, args.seed_start + args.seeds) for lg in args.logs for v in VERSIONS if (lg, v, seed) not in done]
     if args.skip_table:
         tasks = []
     have = {(r["log"], r["version"]) for r in current_rule_rows(args, settings)}
@@ -534,6 +625,7 @@ def main():
                               flush=True)
                         continue
                     C.append_rows(os.path.join(args.out_dir, "table_runs.csv"), TABLE_FIELDS, [r])
+                    learn_memory([r])
                     print(f"[{time.strftime('%H:%M:%S')}] {i}/{len(tasks)} {r['log']} {r['version']} seed {r['seed']}: "
                           f"{r['status']} F1 {r.get('f1', '-')} ({r.get('variants_kept', '?')} variants, "
                           f"{r.get('generations', '?')} gens, {r.get('peak_mem_gb', '?')} GB) {r['error']}", flush=True)

@@ -93,7 +93,7 @@ class ProcessTree:
         return map[pm4py_operator]
 
     def __str__(self):
-        children_str = ",".join(str(child) for child in self.children) if self.children else ""
+        children_str = ",".join([child.__str__() for child in self.children]) if self.children else ""
         
         if self.operator is None:
             return self.label if self.label else "tau"
@@ -124,7 +124,7 @@ class ProcessTree:
         vis_process_tree.view(gviz) 
     
     def get_size(self) -> int:
-        return 1 + sum(child.get_size() for child in self.children)
+        return 1 + sum([child.get_size() for child in self.children])
     
     def is_valid(self) -> bool:
         """
@@ -157,7 +157,7 @@ class ProcessTree:
         if self.operator in [Operator.OR, Operator.LOOP, Operator.PARALLEL] and (child_count + tau_children_count < 2 or child_count == 0):
             return False
         
-        return all(child.is_valid() for child in self.children)
+        return all([child.is_valid() for child in self.children])
 
     def is_strictly_valid(self, activities: List[str]) -> bool:
         """

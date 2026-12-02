@@ -10,12 +10,18 @@ The code builds on the original GTM of Axelsen, Kowalski, Nygård and Srba,
 - **Variant filtering.** The population is evaluated on a filtered log of unique traces: the most frequent ones until
   they cover **Coverage** of all cases, each covering at least **MinSupport** of all cases, plus, for every activity,
   its most frequent traces until they cover at least **ActivityFloor** of the cases containing it.
-- **New children are new.** A child is made by crossover with **CrossoverProbability** (otherwise it is a copy of the
-  best parent) and then mutated with **MutationProbability**; this is repeated on a copy of the same child until the
-  result is a different model (by canonical form) from the best parent and from every tree already in the new
-  population, or 100 attempts were made. The tournaments fill the population after the elite and random trees.
+- **The first population** is made by the inductive miner, run **PopulationSize** times, each time on a small sample
+  of the filtered log (the sample's size is the **InitialSamplingRate**). The miner often gives the same tree from
+  different samples; such repeats stay in the population but are evaluated only once.
+- **Every population after the first is a set.** No two trees of a population are the same model (same canonical
+  form).
+  - Each generation starts with **EliteCount** best trees and **RandomCount** random trees; tournaments of
+    **TournamentSize** trees fill the rest. A child is the crossover of the two best trees of its tournament with
+    **CrossoverProbability**, then mutated with **MutationProbability**; otherwise it is a mutation of the best one.
+    A child that is the same model as the best parent or as a tree already in the new population is not added,
+    and the next tournament is held (one try per tournament). A generation also ends at the time limit.
 - **Fixes in the process tree.** The validity check of trees with silent (tau) children, and no limit of 20 nodes.
-- **Hyperparameters** chosen by Bayesian optimization (below).
+- **Hyperparameters** tuned with SMAC3 (below).
 
 ## 📂 Project structure
 
@@ -29,13 +35,13 @@ The code builds on the original GTM of Axelsen, Kowalski, Nygård and Srba,
 │   ├── Mutator.py            # one generation: elite and random trees, tournaments, crossover, mutations
 │   ├── RandomTreeGenerator.py, Objective.py, ProcessTree.py, PetriNet.py, EventLog.py, ...
 │   └── FastTokenBasedReplay/     # C++ token-based replay (fitness and precision), installed with pip
-├── tests/                    # Bayesian optimization, validation and benchmark scripts, and their results
+├── tests/                    # tuning, validation, benchmark and convergence scripts, and their results
 └── GNN/GNN_training/event_logs/  # event logs (not in git; see Datasets)
 ```
 
 ## 🔧 Installation
 
-1. Clone the repository and create an environment:
+1. Clone the repository and create an environment (Python 3.11 or newer; the scripts in `tests/` need it):
 
    ```bash
    git clone https://github.com/WaerWaters/GNN-guided-GTM.git
@@ -70,43 +76,53 @@ A run stops after `--time_limit` seconds (default 60) or after `--stagnation_lim
 
 ## ⚙️ Hyperparameters
 
-`best_parameters.csv` holds our version's hyperparameters, chosen by Bayesian optimization (Optuna TPE, 200 trials,
-3 seeds per log per trial, 60 s runs) on 2013-cp, 2012, Sepsis and BPIC14_f, then the best 16 trials rerun with 11
-seeds (`tests/bayesian_optimization/results_bo_floor_A_extended`):
+`best_parameters.csv` holds the hyperparameters `GTM.py` uses. They were tuned with SMAC3 (`tests/smac/tune.py
+--space restricted`; results in `tests/smac/results_lv_restricted`): 1000 trials of one setting with one seed on 5
+logs (2013-cp, 2012, Sepsis, BPIC14_f, BPIC15_3f; none of them a benchmark log), 60 s runs, racing up to 6 seeds,
+then the best settings checked with 11 new seeds. Of three studies (the full search space, this restricted one and
+another restricted one) this setting was best on the validation logs and in the convergence test and tied on the
+benchmark (`tests/final/results_*_lv`, `tests/convergence/results_convergence_lv`).
+
+The tuning ran with an earlier first population (samples of the variants of the whole log, repeats replaced by
+mutations). With this setting, four first populations were then compared (`tests/final/results_benchmark_first_population`,
+`tests/convergence/results_convergence_first_population`; 10 benchmark logs × 22 seeds): samples of the filtered log
+with repeats kept (the current version) reached the highest full-log objective in the convergence test (+0.20 over
+the tuned version, p < 0.0001) and on the benchmark (+0.32, p 0.02), with the same F1, and its first generation is
+ready in 1.3 s instead of 4.2 s on average (2019: 2 s instead of 13 s). Keeping or replacing the repeats made no
+significant difference.
 
 | Hyperparameter | Search space | Value |
 |---|---|---|
-| Population size | 20–60 | 47 |
-| Elite trees | 0–1 of the population* | 0.4839 (22 trees) |
-| Random trees | 0–1 of the population* | 0.1026 (4 trees) |
-| (Tournament share) | 0–1 of the population* | 0.4135 |
-| Tournament size | 10–30 % of the population | 0.2032 (9 trees) |
-| Mutation probability | 1–100 % | 67.85 % |
-| Crossover probability | 0–100 % | 73.02 % |
-| Coverage | 0–100 % | 85.97 % |
-| Min support | 0–1 % | 0.0718 % |
-| Activity floor | 0–20 % | 1.48 % |
-| Initial sampling rate (`log_filtering`) | 0–10 % | 0.829 % |
+| PopulationSize | 25–50 | 41 |
+| EliteCount | 5–50 % of PopulationSize | 8 |
+| RandomCount | 0–30 % of (PopulationSize − EliteCount) | 0 |
+| TournamentSize | 2 + 40–100 % of (PopulationSize − 2) | 36 |
+| MutationProbability | 40–100 % | 74.67 % |
+| CrossoverProbability | 30–100 % | 63.62 % |
+| Coverage | 75–100 % | 98.23 % |
+| MinSupport | 0.2–1 % | 0.4784 % |
+| ActivityFloor | 0–10 % | 5.77 % |
+| InitialSamplingRate (`log_filtering`) | 0.05–3 % (log scale) | 0.1649 % |
 
-\* The three shares are sampled in [0, 1] each and scaled to sum to 1; the counts are rounded down. The tournaments
-fill whatever the elite and random trees leave of the population.
+The restricted ranges were set around the good runs of an earlier tuning; the full search space (PopulationSize
+20–60, the shares 0–100 %, MutationProbability 1–100 %, CrossoverProbability and Coverage 0–100 %, MinSupport 0–1 %,
+ActivityFloor 0–20 %, InitialSamplingRate 0–10 %) gave a clearly worse setting on the benchmark.
 
 The objective is GTM's: 50 % fitness, 30 % precision, 10 % simplicity, 10 % refined simplicity (C++ replay on the
 filtered log).
 
 ## 🧪 Tests
 
-See [tests/README.md](tests/README.md): the Bayesian optimization, the validation and benchmark scripts, unit tests,
-and the results of the experiments that led to this version.
+See [tests/README.md](tests/README.md): the tuning, validation, benchmark and convergence scripts, the event-log
+statistics, unit tests, and the results of the experiments that led to this version.
 
 ## 📊 Datasets
 
 The event logs are public (4TU Centre for Research Data, BPI Challenges; see
 [tf-pm.org/resources/logs](https://www.tf-pm.org/resources/logs)). They are not in the repository because of their
 size. The test scripts read them from `GNN/GNN_training/event_logs/` (or the folder given with `--logs-dir`):
-`test/` for the BO and benchmark logs, `bo_candidates/` for the validation logs (BPIC15_1f–5f and BPIC14_f as
-filtered by Augusto et al. 2019, Receipt, Hospital Billing). The BO uses BPIC14_f as well, so put a copy of it next
-to the BO logs, or pass that folder with `--logs-dir`.
+`test/` for the benchmark logs and 2013-cp, 2012 and Sepsis, `bo_candidates/` for BPIC14_f and BPIC15_3f (tuning)
+and the validation logs (BPIC15_1f, 2f, 4f, 5f as filtered by Augusto et al. 2019, Receipt, Hospital Billing).
 
 ## 📜 License
 

@@ -7,8 +7,46 @@ from src.Population import Population
 from src.Monitor import Monitor
 from src.Filtering import Filtering
 import itertools
+import sys
+import threading
 import time
 from typing import Optional
+
+# Process trees can grow very deep (no size limit; e.g. depth ~400 after ~500 generations on RTF), and the tree
+# functions call themselves once per level (validity check, canonical form, conversions). So a run is done in a
+# thread with a large stack and a high recursion limit: deep trees then do not stop the run with a RecursionError,
+# and the run makes exactly the same choices as otherwise.
+RUN_STACK_BYTES = 512 * 1024 * 1024
+RUN_RECURSION_LIMIT = 200_000
+
+
+def call_with_big_stack(fn, *args, **kwargs):
+    """fn(*args, **kwargs) in a thread with a stack of RUN_STACK_BYTES and a recursion limit of at least
+    RUN_RECURSION_LIMIT; returns its result or raises its exception. Calls from inside such a thread run directly."""
+    if threading.current_thread().name == "GTM big stack":
+        return fn(*args, **kwargs)
+    out = {}
+
+    def target():
+        try:
+            out["result"] = fn(*args, **kwargs)
+        except BaseException as e:  # re-raised in the calling thread
+            out["error"] = e
+
+    old_limit = sys.getrecursionlimit()
+    old_stack = threading.stack_size()
+    try:
+        sys.setrecursionlimit(max(old_limit, RUN_RECURSION_LIMIT))
+        threading.stack_size(RUN_STACK_BYTES)
+        worker = threading.Thread(target=target, name="GTM big stack", daemon=True)  # ends with the program
+        worker.start()
+    finally:
+        threading.stack_size(old_stack)
+    worker.join()
+    sys.setrecursionlimit(old_limit)
+    if "error" in out:
+        raise out["error"]
+    return out["result"]
 
 
 class GeneticAlgorithm:
@@ -45,6 +83,8 @@ class GeneticAlgorithm:
         return False
 
     def _update_best_tree(self, population: Population):
+        if not population.get_population():  # a generation cut off by the time limit before any tree
+            return
         best_tree = population.get_best_tree()
         try:
             if self.best_tree is None or best_tree.get_fitness() > self.best_tree.get_fitness():
@@ -53,6 +93,24 @@ class GeneticAlgorithm:
             print(f"Exception raised in _update_best_tree: {e}")
 
     def run(self,
+            eventlog: EventLog,
+            population_size: int,
+            mutator: TournamentMutator,
+            generator: InductiveNoiseInjectionGenerator,
+            objective: Objective,
+            coverage: float,
+            min_support: float,
+            activity_floor: float,
+            stagnation_limit: Optional[int],
+            time_limit: Optional[float],
+        ) -> ProcessTree:
+        """Our version of GTM (see _run); done in a thread with a large stack (see RUN_STACK_BYTES)."""
+        args = dict(eventlog=eventlog, population_size=population_size, mutator=mutator, generator=generator,
+                    objective=objective, coverage=coverage, min_support=min_support, activity_floor=activity_floor,
+                    stagnation_limit=stagnation_limit, time_limit=time_limit)
+        return call_with_big_stack(self._run, **args)
+
+    def _run(self,
             eventlog: EventLog,
             population_size: int,
             mutator: TournamentMutator,
@@ -80,8 +138,9 @@ class GeneticAlgorithm:
         objective.set_event_log(filtered_eventlog)
         mutator.set_event_log(filtered_eventlog)
 
-        # Generate initial population
-        population = generator.generate_population(filtered_eventlog, n=population_size)
+        # The first population: population_size inductive-miner trees from samples of the filtered log
+        # (TournamentMutator.first_population; repeated trees kept, each evaluated once)
+        population = mutator.first_population(generator, filtered_eventlog, population_size)
 
         for generation in itertools.count():
             # Evaluate the fitness of each tree
@@ -94,7 +153,8 @@ class GeneticAlgorithm:
             if self._check_stopping_criteria(generation, population, stagnation_limit, time_limit):
                 break
 
-            # Generate a new population
-            population = mutator.generate_new_population(population)
+            # Generate a new population (stopped at the time limit if it cannot be filled before)
+            deadline = self.start_time + time_limit if time_limit is not None else None
+            population = mutator.generate_new_population(population, population_size, deadline)
 
         return self.best_tree

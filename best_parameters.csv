@@ -1,2 +1,2 @@
-population_size,elite_rate,random_creation_rate,tournament_rate,tournament_size,tournament_mutation_rate,crossover_probability,log_filtering,coverage,min_support,activity_floor
-47,0.4839,0.1026,0.4135,0.2032,0.6785,0.7302,0.00829,0.8597,0.000718,0.0148
+population_size,elite_count,random_count,tournament_size,tournament_mutation_rate,crossover_probability,log_filtering,coverage,min_support,activity_floor
+41,8,0,36,0.7467,0.6362,0.001649,0.9823,0.004784,0.0577

@@ -1,0 +1,23 @@
+Log Name,Discovery Method,Runs,F1-score,Fitness,Precision,Generalization,Simplicity,Objective (full log),Objective (filtered log),Time (s),Consistency (F1 ≥ 0.85),Consistency (F1 ≥ 0.90),Consistency (F1 ≥ 0.95)
+2020-rfp,A_ext: BO on unknown logs (code tests/baselines/A_ext),11,0.9934,0.9869,1.0,0.8892,0.6181,93.4912,93.5856,11.6018,1.0,1.0,1.0
+2020-rfp,A_dedup: BO on unknown logs,11,0.9936,0.9874,1.0,0.8887,0.6268,93.564,93.6458,8.9164,1.0,1.0,1.0
+2020-dd,A_ext: BO on unknown logs (code tests/baselines/A_ext),11,0.9906,0.9845,0.9968,0.8939,0.651,93.5191,93.4325,7.8282,1.0,1.0,1.0
+2020-dd,A_dedup: BO on unknown logs,11,0.9851,0.9777,0.9926,0.8954,0.6813,93.1573,93.0843,7.0218,1.0,1.0,1.0
+2013-op,A_ext: BO on unknown logs (code tests/baselines/A_ext),11,0.9766,0.9726,0.9808,0.9572,0.8159,95.3974,93.9621,1.4309,1.0,1.0,1.0
+2013-op,A_dedup: BO on unknown logs,11,0.981,0.9731,0.9891,0.9635,0.8182,95.7071,93.9605,1.4445,1.0,1.0,1.0
+2020-ptc,A_ext: BO on unknown logs (code tests/baselines/A_ext),11,0.9922,0.9857,0.9988,0.9089,0.5689,92.8903,92.7434,25.1409,1.0,1.0,1.0
+2020-ptc,A_dedup: BO on unknown logs,11,0.9948,0.9896,1.0,0.9096,0.5451,93.0124,93.0194,19.5645,1.0,1.0,1.0
+RTF,A_ext: BO on unknown logs (code tests/baselines/A_ext),11,0.9545,0.9474,0.9631,0.9789,0.8498,93.0777,93.386,5.4018,1.0,1.0,0.6364
+RTF,A_dedup: BO on unknown logs,11,0.9425,0.9499,0.937,0.9867,0.8345,92.3232,92.7909,4.5018,1.0,1.0,0.3636
+2020-id,A_ext: BO on unknown logs (code tests/baselines/A_ext),11,0.9726,0.9849,0.9624,0.9235,0.5616,91.318,90.7367,57.8682,1.0,0.9091,0.7273
+2020-id,A_dedup: BO on unknown logs,11,0.9621,0.9741,0.9573,0.9223,0.5915,91.2947,90.1002,58.0164,0.9091,0.9091,0.7273
+2020-pl,A_ext: BO on unknown logs (code tests/baselines/A_ext),11,0.9851,0.9724,0.9983,0.8613,0.5303,89.9945,89.6973,60.1936,1.0,1.0,1.0
+2020-pl,A_dedup: BO on unknown logs,11,0.9131,0.9466,0.9244,0.869,0.5912,85.975,85.4262,60.1927,0.9091,0.9091,0.9091
+2013-i,A_ext: BO on unknown logs (code tests/baselines/A_ext),11,0.9764,0.9744,0.9785,0.9565,0.7931,95.0043,94.1727,4.1536,1.0,1.0,1.0
+2013-i,A_dedup: BO on unknown logs,11,0.9731,0.9659,0.9805,0.9538,0.7999,94.7643,94.1847,4.1927,1.0,1.0,1.0
+2019,A_ext: BO on unknown logs (code tests/baselines/A_ext),11,0.9648,0.9771,0.9599,0.9174,0.5105,91.5693,91.3275,58.2436,0.9091,0.9091,0.9091
+2019,A_dedup: BO on unknown logs,10,0.9888,0.9794,0.9984,0.9162,0.5302,91.7071,91.4152,62.296,1.0,1.0,1.0
+2017,A_ext: BO on unknown logs (code tests/baselines/A_ext),11,0.9188,0.9899,0.8599,0.9856,0.6104,89.2703,89.2187,59.3755,1.0,0.4545,0.3636
+2017,A_dedup: BO on unknown logs,11,0.9299,0.992,0.8784,0.9832,0.6253,90.0434,89.8469,57.35,1.0,0.5455,0.5455
+Average over all event logs,A_ext: BO on unknown logs (code tests/baselines/A_ext),,0.9725,0.9776,0.9698,0.9272,0.651,92.5532,92.2262,29.1238,0.9909,0.9273,0.8636
+Average over all event logs,A_dedup: BO on unknown logs,,0.9664,0.9736,0.9658,0.9288,0.6644,92.1548,91.7474,28.3497,0.9818,0.9364,0.8546
