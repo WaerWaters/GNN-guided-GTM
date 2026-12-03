@@ -1,0 +1,359 @@
+"""Tests of the GNN-guided mutation's building blocks (src/gnn). Run from the repository root: python -m pytest tests
+
+That the random chooser keeps GTM's runs unchanged was checked when it was written (2 Dec 2026: the same best objective
+in every generation and the same final tree as the code before, with and without a recorder, on 2013-cp, 2013-op,
+2020-ptc and 2020-rfp, seeds 0 and 1); that needs the event logs, so it is not repeated here.
+"""
+import random
+import unittest
+
+import numpy as np
+
+from src.Mutator import canonical, deep_copy_tree
+from src.ProcessTree import Operator, ProcessTree
+from src.RandomTreeGenerator import BottomUpRandomBinaryGenerator
+from src.gnn import actions
+from src.gnn.graph import N_SLOTS, SLOTS, TREE_FEATURES, allowed_from_graph, allowed_slots, build_graph, slot_of
+from src.gnn.infer import GNNModel, batch_graphs
+from src.gnn.log_context import LogContext
+from src.gnn.serialize import tree_to_value, value_to_tree
+
+ACTIVITIES = [f"act {i}, (x)" for i in range(9)]  # commas and brackets in names must survive serialization
+
+
+def random_trees(n, seed=0):
+    random.seed(seed)
+    return BottomUpRandomBinaryGenerator().generate_population(ACTIVITIES, n).get_population()
+
+
+class ActionTests(unittest.TestCase):
+    def test_every_allowed_action_gives_a_strictly_valid_tree(self):
+        for tree in random_trees(40):
+            for action in actions.allowed_actions(tree):
+                for repeat in range(3):  # the secondary choices are random
+                    copy = deep_copy_tree(tree)
+                    node = copy.get_all_nodes()[action.node]
+                    child = actions.apply(copy, action.kind, node, action.operator, ACTIVITIES)
+                    self.assertTrue(child.is_strictly_valid(ACTIVITIES), (str(tree), action))
+
+    def test_swap_and_loop_always_change_the_model(self):
+        for tree in random_trees(40, seed=1):
+            for action in actions.allowed_actions(tree):
+                if action.kind not in ("operator_swap", "loop_addition"):
+                    continue
+                copy = deep_copy_tree(tree)
+                node = copy.get_all_nodes()[action.node]
+                child = actions.apply(copy, action.kind, node, action.operator, ACTIVITIES)
+                self.assertNotEqual(canonical(child), canonical(tree), (str(tree), action))
+
+    def test_swap_sets_the_chosen_operator(self):
+        for tree in random_trees(20, seed=2):
+            for action in actions.allowed_actions(tree):
+                if action.kind != "operator_swap":
+                    continue
+                copy = deep_copy_tree(tree)
+                node = copy.get_all_nodes()[action.node]
+                actions.apply(copy, action.kind, node, action.operator, ACTIVITIES)
+                self.assertEqual(node.operator, action.operator)
+
+    def test_root_is_never_removed(self):
+        for tree in random_trees(20, seed=3):
+            self.assertNotIn(actions.Action("subtree_removal", 0), actions.allowed_actions(tree))
+
+    def test_candidates_match_the_random_choice_lists(self):
+        tree = random_trees(1, seed=4)[0]
+        self.assertEqual(actions.candidates(tree, "operator_swap"), tree.get_all_operator_nodes())
+        self.assertEqual(actions.candidates(tree, "loop_addition"),
+                         [n for n in tree.get_all_leaf_nodes() if n.label is not None])
+
+
+class SerializeTests(unittest.TestCase):
+    def test_round_trip(self):
+        index = {a: i for i, a in enumerate(ACTIVITIES)}
+        for tree in random_trees(30, seed=5):
+            loop = ProcessTree(operator=Operator.LOOP)
+            loop.add_child(ProcessTree(label=ACTIVITIES[0]))
+            loop.add_child(ProcessTree())  # a tau
+            tree.add_child(loop)
+            back = value_to_tree(tree_to_value(tree, index), ACTIVITIES)
+            self.assertEqual(str(back), str(tree))
+            self.assertTrue(all(c.parent is n for n in back.get_all_nodes() for c in n.children))
+
+
+class GraphTests(unittest.TestCase):
+    """The GNN's input graph (src/gnn/graph.py, src/gnn/log_context.py)."""
+
+    def setUp(self):
+        rng = random.Random(7)
+        self.variants = [[rng.randrange(len(ACTIVITIES)) for _ in range(rng.randint(2, 12))] for _ in range(40)]
+        self.variants.append(list(range(len(ACTIVITIES))))  # every activity occurs
+        self.ctx = LogContext(self.variants)
+        self.index = {a: i for i, a in enumerate(ACTIVITIES)}
+
+    def test_log_context(self):
+        ctx = self.ctx
+        self.assertEqual(ctx.n_activities, len(ACTIVITIES))
+        self.assertTrue(np.all(np.isfinite(ctx.act_features)))
+        self.assertTrue(np.all((ctx.edge_features >= 0) & (ctx.edge_features <= 1)))
+        self.assertEqual(len(ctx.edge_src), len(ctx.edge_features))
+        self.assertFalse(np.any(ctx.edge_src == ctx.edge_dst))
+        # an activity that starts every variant
+        ctx2 = LogContext([[0, 1, 2], [0, 2], [0, 1, 1]])
+        self.assertAlmostEqual(float(ctx2.act_features[0, 2]), 1.0)   # starts
+        self.assertAlmostEqual(float(ctx2.act_features[1, 4]), 0.5)   # repeats in one of its two variants
+
+    def test_graph_is_deterministic_and_matches_the_tree(self):
+        for tree in random_trees(30, seed=8):
+            value = tree_to_value(tree, self.index)
+            g1 = build_graph(value, self.ctx, 80.0, False)
+            g2 = build_graph(value, self.ctx, 80.0, False)
+            self.assertTrue(np.array_equal(g1.x, g2.x))
+            self.assertEqual(g1.x.shape, (len(tree.get_all_nodes()), len(TREE_FEATURES)))
+            self.assertTrue(np.all(np.isfinite(g1.x)))
+            nodes = tree.get_all_nodes()
+            for i, node in enumerate(nodes):   # pre-order, as Action.node
+                parent = -1 if node.parent is None else next(j for j, m in enumerate(nodes) if m is node.parent)
+                self.assertEqual(g1.parent[i], parent)
+                self.assertEqual(g1.activity[i] >= 0, node.operator is None and bool(node.label))
+
+    def test_allowed_slots_cover_the_allowed_actions(self):
+        for tree in random_trees(20, seed=9):
+            nodes, slots, acts = allowed_slots(tree)
+            self.assertEqual(len(set(zip(nodes.tolist(), slots.tolist()))), len(acts))
+            self.assertTrue(np.all((slots >= 0) & (slots < N_SLOTS)))
+            for n, s, a in zip(nodes, slots, acts):
+                kind, op = SLOTS[s]
+                self.assertEqual(kind, a.kind)
+                if op is not None:
+                    self.assertEqual(op, a.operator.value)
+        self.assertEqual(slot_of("loop_addition", None), N_SLOTS - 1)
+
+    def test_allowed_actions_from_the_graph(self):
+        for tree in random_trees(40, seed=10):
+            g = build_graph(tree_to_value(tree, self.index), self.ctx, None, False)
+            nodes, slots, _ = allowed_slots(tree)
+            n2, s2 = allowed_from_graph(g)
+            self.assertEqual(sorted(zip(nodes.tolist(), slots.tolist())), sorted(zip(n2.tolist(), s2.tolist())))
+
+    def test_numpy_forward_matches_pytorch(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("PyTorch is not installed (only needed for training)")
+        import os
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "GNN"))
+        from model import GNN, to_torch
+        graphs = [build_graph(tree_to_value(t, self.index), self.ctx, 70.0, i % 2 == 0)
+                  for i, t in enumerate(random_trees(12, seed=11))]
+        for use_activities in (True, False):
+            torch.manual_seed(0)
+            model = GNN(hidden=16, layers=3, use_activities=use_activities).eval()
+            weights = {k: v.detach().numpy() for k, v in model.state_dict().items()}
+            numpy_model = GNNModel(weights, {"model": model.config})
+            b = batch_graphs(graphs, self.ctx, use_activities)
+            with torch.no_grad():
+                z_t, g_t = model(to_torch(b))
+            z_n, g_n = numpy_model.forward_batch(b)
+            self.assertLess(float(np.abs(z_t.numpy() - z_n).max()), 1e-4)
+            self.assertLess(float(np.abs(g_t.numpy() - g_n).max()), 1e-4)
+            scores = numpy_model.score(graphs, self.ctx)
+            self.assertEqual([len(s) for s in scores], [g.n for g in graphs])
+
+    def test_operator_features_read_the_log(self):
+        # a log where a always comes before b, and c and d never occur together
+        ctx = LogContext([[0, 1, 2], [0, 1, 3], [0, 1, 2], [0, 1, 3]])
+        seq = build_graph(["SEQ", 0, 1, ["XOR", 2, 3]], ctx, None, False)
+        xor = TREE_FEATURES.index("one_child")
+        strictly = TREE_FEATURES.index("strictly")
+        self.assertAlmostEqual(float(seq.x[0, strictly]), 1.0)   # a, b, then the XOR: in order
+        self.assertAlmostEqual(float(seq.x[3, xor]), 1.0)        # the XOR of c and d: one child per variant
+        par = build_graph(["AND", ["XOR", 2, 3], 0, 1], ctx, None, False)
+        self.assertLess(float(par.x[0, strictly]), 1.0)
+
+
+class ChooserTests(unittest.TestCase):
+    """GTM with the GNN chooser (an untrained model: only that the run works, not that it is good)."""
+
+    def test_gtm_runs_with_the_gnn_chooser(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("PyTorch is not installed (needed here only to make a model)")
+        import os
+        import sys
+        import tempfile
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "GNN"))
+        from model import GNN
+        from src.EventLog import EventLog
+        from src.GeneticAlgorithm import GeneticAlgorithm
+        from src.SupressPrints import SuppressPrints
+        from src.gnn.chooser import GNNChooser
+        from src.utils import build_hyperparameters
+        torch.manual_seed(0)
+        model = GNN(hidden=16, layers=2, use_activities=False)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "weights.npz")
+            np.savez(path, __config__=np.array('{"model": %s}' % str(model.config).replace("'", '"')
+                                               .replace("False", "false").replace("True", "true")),
+                     **{k: v.detach().numpy() for k, v in model.state_dict().items()})
+            random.seed(1)
+            rng = random.Random(1)
+            log = EventLog.from_trace_list(["".join(rng.choice("abcdefg") for _ in range(rng.randint(3, 8)))
+                                            for _ in range(200)])
+            chooser = GNNChooser(path, tau=0.3, eps=0.1)
+            hp = build_hyperparameters(20, 4, 0, 10, 0.75, 0.6, 0.05, 0.98, 0.0, 0.05, chooser=chooser)
+            ga = GeneticAlgorithm()
+            with SuppressPrints():
+                best = ga.run(eventlog=log, stagnation_limit=None, time_limit=4, **hp)
+        activities = sorted(log.unique_activities())
+        self.assertTrue(best.is_strictly_valid(activities))
+        self.assertGreater(len(ga.monitor.generations), 2)
+        stats = chooser.summary()
+        self.assertGreater(stats["calls"], 0)
+        self.assertEqual(stats["fallbacks"], 0)
+        for population in ga.monitor.populations[1:]:
+            for tree in population.get_population():
+                self.assertTrue(tree.is_strictly_valid(activities))
+
+
+    def test_control_choosers(self):
+        """The GNN chooser's sampling without the GNN: valid runs, and the type weighting gives every mutation type
+        the same chance."""
+        from src.EventLog import EventLog
+        from src.GeneticAlgorithm import GeneticAlgorithm
+        from src.SupressPrints import SuppressPrints
+        from src.gnn.chooser import ControlChooser
+        from src.gnn.graph import structure_graph
+        from src.utils import build_hyperparameters
+        index = {a: i for i, a in enumerate(ACTIVITIES)}
+        control = ControlChooser("type")
+        for tree in random_trees(10, seed=12):
+            g = structure_graph(tree_to_value(tree, index))
+            nodes, slots, scores = control._actions(g, weights=control._weights)
+            p = np.exp(scores)
+            self.assertAlmostEqual(float(p.sum()), 1.0, places=6)
+            types = np.where(slots < 4, 0, slots - 3)
+            for t in np.unique(types):
+                self.assertAlmostEqual(float(p[types == t].sum()), 1.0 / len(np.unique(types)), places=6)
+        rng = random.Random(2)
+        log = EventLog.from_trace_list(["".join(rng.choice("abcdef") for _ in range(rng.randint(3, 7)))
+                                        for _ in range(150)])
+        activities = sorted(log.unique_activities())
+        for weighting in ("type", "uniform"):
+            random.seed(3)
+            chooser = ControlChooser(weighting)
+            hp = build_hyperparameters(20, 4, 0, 10, 0.75, 0.6, 0.05, 0.98, 0.0, 0.05, chooser=chooser)
+            ga = GeneticAlgorithm()
+            with SuppressPrints():
+                best = ga.run(eventlog=log, stagnation_limit=None, time_limit=3, **hp)
+            self.assertTrue(best.is_strictly_valid(activities))
+            self.assertGreater(chooser.summary()["calls"], 0)
+            self.assertEqual(chooser.summary()["fallbacks"], 0)
+
+    def test_sampling_with_eps_0_and_a_low_tau(self):
+        """eps 0 and a tiny tau (the edges of the final tuning's space): every action is still drawn once before
+        any repeats, in the order of the scores (the others' weights underflow next to the top action)."""
+        from src.gnn.chooser import GNNChooser
+        chooser = GNNChooser("unused.npz", tau=0.01, eps=0.0)
+        nodes = np.array([0, 1, 2, 3])
+        slots = np.array([4, 4, 5, 6])
+        scores = np.array([2.0, -30.0, 5.0, 1.0])
+        random.seed(0)
+        drawn = [chooser._sample((nodes, slots, scores), "tree")[1] for _ in range(4)]
+        self.assertEqual(drawn, [2, 0, 3, 1])
+        self.assertEqual(chooser._sample((nodes, slots, scores), "tree")[1], 2)   # all drawn: starts again
+        with self.assertRaises(ValueError):
+            GNNChooser("unused.npz", tau=0.0, eps=0.1)
+
+    def test_chooser_columns(self):
+        """A settings row's chooser columns: eps 0 stays 0, an empty column gives the default; the tuning's space
+        parameters become such a row."""
+        import os
+        import sys
+        from src.utils import chooser_from_row
+        row = {"chooser": "gnn", "gnn_model": "GNN/models/v1_tree/weights.npz", "gnn_tau": 0.05, "gnn_eps": 0.0}
+        c = chooser_from_row(row)
+        self.assertEqual((c.tau, c.eps, c.scope), (0.05, 0.0, "all"))
+        c = chooser_from_row(dict(row, gnn_tau="", gnn_eps="0"))
+        self.assertEqual((c.tau, c.eps), (0.25, 0.0))
+        self.assertIsNone(chooser_from_row({"chooser": ""}))
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "smac"))
+        import smac_common as S
+        p = {"population_size": 41, "elite_share": 0.2, "random_share": 0.0, "tournament_share": 0.87,
+             "tournament_mutation_rate": 0.75, "crossover_probability": 0.64, "log_filtering": 0.0016,
+             "coverage": 0.98, "min_support": 0.0048, "activity_floor": 0.058, "gnn_tau": 0.123456, "gnn_eps": 0.0}
+        fixed = {"chooser": "gnn", "gnn_model": "GNN/models/v1_tree/weights.npz", "gnn_scope": "all"}
+        best = S.as_best_parameters(p, fixed)
+        self.assertEqual([k for k in best if k in S.CHOOSER_COLS], S.CHOOSER_COLS)
+        self.assertEqual((best["gnn_tau"], best["gnn_eps"]), (0.1235, 0.0))
+        self.assertEqual(S.param_cols(fixed, list(p))[-5:], S.CHOOSER_COLS)
+        self.assertEqual(S.param_cols({}, list(S.SPACE)), S.PARAM_COLS)
+        self.assertNotIn("chooser", S.as_best_parameters({k: v for k, v in p.items() if not k.startswith("gnn")}))
+
+
+class DeepTreeTests(unittest.TestCase):
+    def test_scoring_a_deep_tree_after_the_run(self):
+        """A tree thousands of levels deep (GTM has no size limit) is scored with GTM's big stack after the run;
+        Python's default stack ends in a RecursionError."""
+        import os
+        import sys
+        from src.EventLog import EventLog
+        from src.GeneticAlgorithm import call_with_big_stack
+        from src.Objective import Objective
+        from src.SupressPrints import SuppressPrints
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "bayesian_optimization"))
+        import bo_common as C
+        log = EventLog.from_trace_list(["abc", "acb", "abcc"] * 10)
+        tree = ProcessTree(operator=Operator.SEQUENCE)
+        for a in "abc":
+            tree.add_child(ProcessTree(label=a))
+        for _ in range(3000):
+            outer = ProcessTree(operator=Operator.SEQUENCE)
+            outer.add_child(tree)
+            tree = outer
+        self.assertEqual(C.tree_size(tree), (3004, 3002))
+        objective = Objective(dict(C.OBJECTIVE))
+        with SuppressPrints():
+            objective.set_event_log(log)
+            with self.assertRaises(RecursionError):
+                objective.fitness(tree)
+            score = call_with_big_stack(objective.fitness, tree)
+        self.assertGreater(score, 0)
+
+
+class OriginalGTMTests(unittest.TestCase):
+    def test_original_runs_with_and_without_the_gnn(self):
+        """The GTM paper's published code (tests/original_gtm) runs on our event log, with its random mutations and with
+        the GNN choosing them; its best tree converts to ours with every activity."""
+        import csv
+        import os
+        import sys
+        import numpy as np
+        from src.EventLog import EventLog
+        from src.SupressPrints import SuppressPrints
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        sys.path.insert(0, os.path.join(root, "tests", "original_gtm"))
+        import original
+        log = EventLog.from_trace_list(["abcd", "acbd", "abcbcd", "ad"] * 10)
+        for version in ("original", "original_gnn"):
+            with open(os.path.join(root, "GNN", "versions", version, "best_parameters_bo.csv")) as fh:
+                settings = next(csv.DictReader(fh))
+            if version == "original_gnn" and not os.path.exists(os.path.join(root, settings["gnn_model"])):
+                continue
+            random.seed(0)
+            np.random.seed(0)
+            ga, hp = original.new_run(settings)
+            with SuppressPrints():
+                best = original.run_ga(ga, hp, log, 2, 50)
+            tree = original.to_our_tree(best)
+            self.assertEqual(str(tree), str(best))
+            self.assertEqual(sorted(tree.get_all_activities()), list("abcd"))
+            self.assertGreater(len(ga.monitor.generations), 1)
+            if version == "original_gnn":
+                self.assertGreater(hp["mutator"].chooser.summary()["calls"], 0)
+                self.assertEqual(hp["mutator"].chooser.summary()["fallbacks"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

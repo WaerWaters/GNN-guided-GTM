@@ -18,6 +18,10 @@ def main(
     time_limit: Optional[float] = 60,
     stagnation_limit: Optional[int] = 50,
     parameters_path: str = DEFAULT_PARAMETERS,
+    gnn: Optional[str] = None,
+    gnn_tau: float = 0.1,
+    gnn_eps: float = 0.1,
+    gnn_scope: str = "all",
 ):
     print(f"Loading log from: {log_path}")
     # Load the event log
@@ -32,6 +36,10 @@ def main(
         hyperparameters = load_hyperparameters_from_csv(parameters_path)
         hyperparameters['time_limit'] = time_limit
         hyperparameters['stagnation_limit'] = stagnation_limit
+        if gnn:   # the GNN chooses the mutations (src/gnn/chooser.py); its model is loaded inside the run's time
+            from src.gnn.chooser import GNNChooser
+            hyperparameters['mutator'].chooser = GNNChooser(gnn, tau=gnn_tau, eps=gnn_eps, scope=gnn_scope)
+            print(f"Mutations chosen by the GNN {gnn} (tau {gnn_tau}, eps {gnn_eps}, scope {gnn_scope})")
     except Exception as e:
         raise RuntimeError(f"Failed to load hyperparameters: {e}")
 
@@ -66,6 +74,13 @@ if __name__ == "__main__":
                         help="Stop after this many generations without improvement (default 50)")
     parser.add_argument("--parameters", default=DEFAULT_PARAMETERS,
                         help="CSV file with the hyperparameters (default: best_parameters.csv)")
+    parser.add_argument("--gnn", default=None,
+                        help="a GNN's weights (GNN/models/<name>/weights.npz) to choose the mutations (default: off, "
+                             "GTM's random choice)")
+    parser.add_argument("--gnn_tau", type=float, default=0.1, help="the GNN chooser's temperature (default 0.1)")
+    parser.add_argument("--gnn_eps", type=float, default=0.1, help="its share of uniform choices (default 0.1)")
+    parser.add_argument("--gnn_scope", choices=["all", "best_parent"], default="all",
+                        help="all mutations, or only those of a tournament's best parent (default all)")
 
     args = parser.parse_args()
 
@@ -75,4 +90,8 @@ if __name__ == "__main__":
         args.time_limit,
         args.stagnation_limit,
         args.parameters,
+        args.gnn,
+        args.gnn_tau,
+        args.gnn_eps,
+        args.gnn_scope,
     )

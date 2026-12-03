@@ -1,0 +1,14 @@
+{
+  "description": "GTM with the GNN choosing the mutations (model v1_tree, scope all), temperature 0.1 and exploration share 0.1 fixed (the first GNN tuning found no measurable effect of either on the final objective): the ranges of gnn.json / random.json (Daniel's, 3 Dec 2026: the restricted space with population 20-50, tournament share 0.2-1, mutation 0.6-1, crossover 0-0.5). For tests/smac/tune_halving.py.",
+  "population_size": [20, 50],
+  "elite_share": [0.05, 0.5],
+  "random_share": [0.0, 0.3],
+  "tournament_share": [0.2, 1.0],
+  "tournament_mutation_rate": [0.6, 1.0],
+  "crossover_probability": [0.0, 0.5],
+  "log_filtering": [0.0005, 0.03, "log"],
+  "coverage": [0.75, 1.0],
+  "min_support": [0.002, 0.010],
+  "activity_floor": [0.0, 0.10],
+  "fixed": {"chooser": "gnn", "gnn_model": "GNN/models/v1_tree/weights.npz", "gnn_tau": 0.1, "gnn_eps": 0.1, "gnn_scope": "all"}
+}

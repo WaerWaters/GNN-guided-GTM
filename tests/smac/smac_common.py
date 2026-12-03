@@ -43,6 +43,16 @@ SPACE = {
 }
 PARAM_COLS = ["population_size", "elite_count", "random_count", "tournament_size", "tournament_mutation_rate",
               "crossover_probability", "log_filtering", "coverage", "min_support", "activity_floor"]
+# the GNN chooser's sampling (src/gnn/chooser.GNNChooser), searchable when a space file names them:
+#   gnn_tau   temperature of the softmax over the GNN's scores
+#   gnn_eps   exploration share: the part of each draw that is uniform over the tree's allowed actions
+CHOOSER_SPACE = {
+    "gnn_tau": (0.001, 10.0, "float"),
+    "gnn_eps": (0.0, 1.0, "float"),
+}
+# the chooser columns of a settings row (src/utils.CHOOSER_KEYS); a space file's "fixed" part may set them
+CHOOSER_COLS = ["chooser", "gnn_model", "gnn_tau", "gnn_eps", "gnn_scope"]
+FULL_SPACE = dict(SPACE, **CHOOSER_SPACE)
 # ------------------------------------------------------------------------------------------------ runs
 def _ignore_interrupt():
     """Workers ignore Ctrl-C: only the main process stops (and saves SMAC's state first)."""
@@ -56,28 +66,41 @@ def run_task(task):
     return C.run_one(task)
 
 
-def counts(p):
-    """The hyperparameters of the code (counts) from search-space parameters."""
+def counts(p, fixed=None):
+    """The hyperparameters of the code (counts) from search-space parameters, with the chooser's columns (searched
+    ones from p, the others from fixed; none: GTM's random choice)."""
     ps = int(p["population_size"])
     elite = round(p["elite_share"] * ps)
     rand = round(p["random_share"] * (ps - elite))
-    return dict(population_size=ps, elite_count=elite, random_count=rand,
-                tournament_size=2 + round(p["tournament_share"] * (ps - 2)),
-                tournament_mutation_rate=p["tournament_mutation_rate"],
-                crossover_probability=p["crossover_probability"], log_filtering=p["log_filtering"],
-                coverage=p["coverage"], min_support=p["min_support"], activity_floor=p["activity_floor"])
+    out = dict(population_size=ps, elite_count=elite, random_count=rand,
+               tournament_size=2 + round(p["tournament_share"] * (ps - 2)),
+               tournament_mutation_rate=p["tournament_mutation_rate"],
+               crossover_probability=p["crossover_probability"], log_filtering=p["log_filtering"],
+               coverage=p["coverage"], min_support=p["min_support"], activity_floor=p["activity_floor"])
+    out.update({k: v for k, v in (fixed or {}).items() if k in CHOOSER_COLS})
+    out.update({k: p[k] for k in CHOOSER_SPACE if k in p})
+    return out
 
 
+def as_best_parameters(p, fixed=None):
+    """Search-space parameters as a row of best_parameters.csv (counts; with the chooser's columns if it has any)."""
+    c = counts(p, fixed)
+    row = {"population_size": c["population_size"], "elite_count": c["elite_count"],
+           "random_count": c["random_count"], "tournament_size": c["tournament_size"],
+           "tournament_mutation_rate": round(c["tournament_mutation_rate"], 4),
+           "crossover_probability": round(c["crossover_probability"], 4),
+           "log_filtering": float(f"{c['log_filtering']:.4g}"), "coverage": round(c["coverage"], 4),
+           "min_support": float(f"{c['min_support']:.4g}"), "activity_floor": round(c["activity_floor"], 4)}
+    for k in CHOOSER_COLS:
+        if k in c:
+            row[k] = float(f"{c[k]:.4g}") if k in CHOOSER_SPACE else c[k]
+    return row
 
-def as_best_parameters(p):
-    """Search-space parameters as a row of best_parameters.csv (counts)."""
-    c = counts(p)
-    return {"population_size": c["population_size"], "elite_count": c["elite_count"],
-            "random_count": c["random_count"], "tournament_size": c["tournament_size"],
-            "tournament_mutation_rate": round(c["tournament_mutation_rate"], 4),
-            "crossover_probability": round(c["crossover_probability"], 4),
-            "log_filtering": float(f"{c['log_filtering']:.4g}"), "coverage": round(c["coverage"], 4),
-            "min_support": float(f"{c['min_support']:.4g}"), "activity_floor": round(c["activity_floor"], 4)}
+
+def param_cols(fixed=None, names=()):
+    """The columns of best_parameters_bo.csv: GTM's hyperparameters, then the chooser's (if a study has them)."""
+    have = set(fixed or {}) | set(names)
+    return PARAM_COLS + [k for k in CHOOSER_COLS if k in have]
 
 
 def memory_limit_gb():

@@ -18,7 +18,8 @@ Outputs (--out-dir; default results_validation or results_benchmark next to this
     table_runs.csv                      one row per run (resumable: running the command again skips finished runs)
     table_summary_mean/median.csv/.md   per log and version, with consistency (share of runs with F1 >= 0.85, 0.90, 0.95)
     stats.md                            the settings of each version; paired Wilcoxon tests against the first version
-                                        (same log and seed); mean rank on F1; variants kept per log; first population
+                                        and for each pair of --pairs A:B (same log and seed); mean rank on F1;
+                                        variants kept per log; first population
     variants_kept.png/.pdf              variants each version keeps per log
     rules.csv, rules_<version>.png/.pdf what coverage, cap and floor keep on each log, per version
 Memory: every run gets a fresh process, and runs are only started while their estimated memory fits the budget
@@ -73,10 +74,24 @@ MARKERS = ["o", "s", "^", "D", "v", "P"]
 # filled in main() from --versions
 VERSIONS, LABEL, COLOR, MARKER = {}, {}, {}, {}
 BASE, NEWS = None, ()
+PAIRS = []   # (a, b): b tested against a; every version against the first, plus --pairs (pairs_of)
+
+
+def pairs_of(versions, extra):
+    """The paired comparisons: every version against the first, then each extra "A:B" (B against A)."""
+    pairs = [(versions[0], v) for v in versions[1:]]
+    for spec in extra or []:
+        a, _, b = spec.partition(":")
+        if a not in versions or b not in versions or a == b:
+            sys.exit(f"--pairs takes A:B with two of the versions {versions}, not {spec!r}")
+        if (a, b) not in pairs:
+            pairs.append((a, b))
+    return pairs
 TABLE_FIELDS = ["log", "version", "seed", "status", "f1", "fitness", "precision", "generalization", "simplicity",
                 "objective", "variants_kept", "generations", "time_s", "children", "peak_mem_gb", "error",
                 "full_objective", "tournaments",
-                "rejected_same_as_parent", "rejected_duplicate", "first_inductive", "first_repeats"]
+                "rejected_same_as_parent", "rejected_duplicate", "first_inductive", "first_repeats",
+                "tree_nodes", "tree_depth"]   # the final tree's size (not in results files from before 3 Dec 2026)
 CONSISTENCY = (0.85, 0.90, 0.95)  # consistency columns: share of runs with F1 >= each threshold
 CONS_COLS = [f"Consistency (F1 \u2265 {t:.2f})" for t in CONSISTENCY]
 # objective: GTM's objective of the final tree on the version's own filtered log (only comparable within a version);
@@ -87,7 +102,23 @@ HEAD = {"f1": "F1-score", "fitness": "Fitness", "precision": "Precision", "gener
         "time_s": "Time (s)"}
 # the columns of a setting (best_parameters.csv)
 SETTING_KEYS = ["population_size", "elite_count", "random_count", "tournament_size", "tournament_mutation_rate",
-                "crossover_probability", "log_filtering", "coverage", "min_support", "activity_floor"]
+                "crossover_probability", "log_filtering", "coverage", "min_support", "activity_floor",
+                # the mutation chooser (optional; src/utils.CHOOSER_KEYS): none = GTM's random choice
+                "chooser", "gnn_model", "gnn_tau", "gnn_eps", "gnn_scope",
+                # the GTM paper's published code (algorithm = original; tests/original_gtm/original.py)
+                "algorithm", "random_creation_rate", "elite_rate", "generator", "tournament_rate"]
+RULE_KEYS = ("coverage", "min_support", "activity_floor")   # our filter (not the original's)
+
+
+def original_module():
+    """tests/original_gtm/original.py: runs the GTM paper's published code (versions with algorithm = original)."""
+    sys.path.insert(0, os.path.join(ROOT, "tests", "original_gtm"))
+    import original
+    return original
+
+
+def has_rules(settings):
+    return all(settings.get(k) not in (None, "") for k in RULE_KEYS)
 
 
 def load_settings(path, version):
@@ -144,7 +175,9 @@ def run_rules(task):
         with SuppressPrints():
             el = FileLoader.load_eventlog(os.path.join(task["logs_dir"], FILES[task["log"]]))
         for v, s in task["all_settings"].items():
-            s = {k: float(s[k]) for k in ("coverage", "min_support", "activity_floor")}  # settings are text
+            if not has_rules(s):   # the original's filter has no such rule
+                continue
+            s = {k: float(s[k]) for k in RULE_KEYS}  # settings are text
             parts = rate_rule_parts(el, s["coverage"], s["min_support"], s["activity_floor"])
             out["rows"].append(dict(log=task["log"], version=v, coverage_rate=s["coverage"],
                                     min_support=s["min_support"], floor_rate=s["activity_floor"],
@@ -163,7 +196,7 @@ def run(task):
     from src.FileLoader import FileLoader
     from src.Objective import Objective
     from src.utils import build_hyperparameters
-    from src.GeneticAlgorithm import GeneticAlgorithm
+    from src.GeneticAlgorithm import GeneticAlgorithm, call_with_big_stack
     from src.SupressPrints import SuppressPrints
 
     out = {"log": task["log"], "version": task["version"], "seed": task["seed"], "status": "ok", "error": ""}
@@ -172,22 +205,38 @@ def run(task):
             el = FileLoader.load_eventlog(os.path.join(task["logs_dir"], FILES[task["log"]]))
         random.seed(task["seed"])
         np.random.seed(task["seed"])
-        hp = build_hyperparameters(**hp_arguments(task["settings"]))
-        mutator = hp["mutator"]
-        ga = GeneticAlgorithm()
-        t0 = time.time()
-        with SuppressPrints():
-            tree = ga.run(eventlog=el, stagnation_limit=task["stagnation_limit"], time_limit=task["time_limit"], **hp)
-        out["time_s"] = round(time.time() - t0, 2)
+        original = original_module() if str(task["settings"].get("algorithm", "")).lower() == "original" else None
+        if original is not None:   # the GTM paper's published code; its tree is scored like every other version's
+            ga, hp = original.new_run(task["settings"])
+            mutator = hp["mutator"]
+            t0 = time.time()
+            with SuppressPrints():
+                tree_o = original.run_ga(ga, hp, el, task["time_limit"], task["stagnation_limit"])
+            out["time_s"] = round(time.time() - t0, 2)
+            tree = original.to_our_tree(tree_o)
+        else:
+            hp = build_hyperparameters(**hp_arguments(task["settings"]))
+            mutator = hp["mutator"]
+            ga = GeneticAlgorithm()
+            t0 = time.time()
+            with SuppressPrints():
+                tree = ga.run(eventlog=el, stagnation_limit=task["stagnation_limit"], time_limit=task["time_limit"],
+                              **hp)
+            out["time_s"] = round(time.time() - t0, 2)
         out["generations"] = len(ga.monitor.generations)
+        chooser = getattr(mutator, "chooser", None)
+        if hasattr(chooser, "summary"):   # the GNN chooser: its time and calls (gnn_stats.csv)
+            out["_gnn"] = dict(chooser.summary(), run_seconds=out["time_s"])
         fitness = tree.get_fitness()
         out["objective"] = round(fitness, 4) if fitness is not None else ""
+        out["tree_nodes"], out["tree_depth"] = C.tree_size(tree)
         full = Objective(dict(C.OBJECTIVE))
-        with SuppressPrints():
+        with SuppressPrints():   # with GTM's big stack: a very deep final tree must not end in a RecursionError
             full.set_event_log(el)
-            out["full_objective"] = round(full.fitness(tree), 4)
-        out["variants_kept"] = len(ga.filtered_eventlog.traces)
-        out.update({k: mutator.ours_stats.get(k, "") for k in (
+            out["full_objective"] = round(call_with_big_stack(full.fitness, tree), 4)
+        out["variants_kept"] = (original.variants_kept(hp) if original is not None
+                                else len(ga.filtered_eventlog.traces))
+        out.update({k: getattr(mutator, "ours_stats", {}).get(k, "") for k in (
             "children", "tournaments", "rejected_same_as_parent", "rejected_duplicate", "first_inductive", "first_repeats")})
         out.update(C._pm4py_metrics(el, tree, task["eval_timeout"]))
     except Exception as e:
@@ -332,6 +381,49 @@ def table_outputs(args, rows):
             print("\n" + "\n".join(md))
 
 
+def append_gnn_stats(out_dir, row, gnn):
+    """One run's GNN chooser statistics (src/gnn/chooser.GNNChooser.summary) to gnn_stats.csv."""
+    gnn = dict(gnn)
+    kinds = gnn.pop("kinds", {})
+    stat = dict({k: row[k] for k in ("log", "version", "seed")},
+                **{k: (round(v, 4) if isinstance(v, float) else v) for k, v in gnn.items()},
+                **{f"kind_{k}": n for k, n in kinds.items()})
+    C.append_rows(os.path.join(out_dir, "gnn_stats.csv"), list(stat), [stat])
+
+
+def gnn_summary(out_dir, logs):
+    """gnn_summary.md: per log and version with the GNN chooser, its share of the run time (scoring, sampling,
+    model loading, the log's context), its time per call, the trees it scored and took from its cache, and the
+    random fallbacks (from gnn_stats.csv)."""
+    stats = C.read_csv(os.path.join(out_dir, "gnn_stats.csv"))
+    if not stats:
+        return
+    lines = ["# The GNN chooser's time", "", "Means over the seeds. Share = the GNN's seconds (scoring, sampling, "
+             "model loading and the log's context) / the run's seconds.", "",
+             "| Log | Version | Runs | Share of the run | ms per call | Calls | Trees scored | From the cache | "
+             "Fallbacks |", "|---|---|---|---|---|---|---|---|---|"]
+    order = list(logs)
+    keys = sorted({(r["log"], r["version"]) for r in stats},
+                  key=lambda k: (order.index(k[0]) if k[0] in order else len(order), k[1]))
+    shares = {}
+    for log, v in keys:
+        rs = [r for r in stats if r["log"] == log and r["version"] == v]
+
+        def m(f):
+            return statistics.mean(float(r[f]) for r in rs)
+        share = statistics.mean((float(r["seconds"]) + float(r["setup_seconds"])) / max(float(r["run_seconds"]), 1e-9)
+                                for r in rs)
+        shares.setdefault(v, []).append(share)
+        lines.append(f"| {log} | {v} | {len(rs)} | {100 * share:.1f} % | {m('ms_per_call'):.2f} | {m('calls'):.0f} | "
+                     f"{m('scored'):.0f} | {m('cache_hits'):.0f} | {m('fallbacks'):.1f} |")
+    for v, sh in shares.items():
+        lines.append(f"| Mean over the logs | {v} | | {100 * statistics.mean(sh):.1f} % (highest "
+                     f"{100 * max(sh):.1f} %) | | | | | |")
+    with open(os.path.join(out_dir, "gnn_summary.md"), "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    print(f"wrote {os.path.join(out_dir, 'gnn_summary.md')}")
+
+
 def wilcoxon_p(diffs):
     try:
         from scipy.stats import wilcoxon
@@ -347,18 +439,42 @@ def stats_outputs(args, rows, settings):
     for v, s in settings.items():
         lines.append(f"| {v} | " + " | ".join(str(s.get(k, "")) for k in SETTING_KEYS) + " |")
     by = {(r["log"], r["seed"], r["version"]): r for r in rows}
-    lines += ["", f"## Paired tests against {BASE} (same log and seed, {args.time_limit:.0f} s runs)", "",
-              "| Version | Metric | Mean difference | Pairs | p (Wilcoxon) |", "|---|---|---|---|---|"]
-    for new in NEWS:
+    pairs = PAIRS or [(BASE, new) for new in NEWS]
+    lines += ["", f"## Paired tests (version minus the one it is tested against; same log and seed, "
+                  f"{args.time_limit:.0f} s runs)", "",
+              "| Version | Against | Metric | Mean difference | Pairs | p (Wilcoxon) |", "|---|---|---|---|---|---|"]
+    for old, new in pairs:
         for m in ("f1", "precision", "fitness", "simplicity", "generalization", "full_objective"):
             diffs = []
             for (lg, sd, v), r in by.items():
-                if v == BASE and (lg, sd, new) in by:
+                if v == old and (lg, sd, new) in by:
                     a, b = r.get(m), by[(lg, sd, new)].get(m)
                     if a not in (None, "") and b not in (None, ""):
                         diffs.append(float(b) - float(a))
             if diffs:
-                lines.append(f"| {new} | {m} | {statistics.mean(diffs):+.4f} | {len(diffs)} | {wilcoxon_p(diffs):.3f} |")
+                lines.append(f"| {new} | {old} | {m} | {statistics.mean(diffs):+.4f} | {len(diffs)} | "
+                             f"{wilcoxon_p(diffs):.3f} |")
+    for old, new in pairs:
+        lines += ["", f"### {new} against {old}, per log (same seed; wins / losses = pairs where {new} is higher / "
+                  f"lower)", "", "| Log | Pairs | F1: difference | F1: wins / losses | F1: p | Full objective: "
+                  "difference | Full objective: wins / losses | Full objective: p |", "|---|---|---|---|---|---|---|---|"]
+        for lg in LOGS:
+            cells = []
+            n = 0
+            for m in ("f1", "full_objective"):
+                diffs = []
+                for sd in sorted({k[1] for k in by if k[0] == lg}):
+                    a, b = by.get((lg, sd, old)), by.get((lg, sd, new))
+                    if a and b and a.get(m) not in (None, "") and b.get(m) not in (None, ""):
+                        diffs.append(float(b[m]) - float(a[m]))
+                n = max(n, len(diffs))
+                if diffs:
+                    cells += [f"{statistics.mean(diffs):+.4f}", f"{sum(d > 1e-9 for d in diffs)} / "
+                              f"{sum(d < -1e-9 for d in diffs)}", f"{wilcoxon_p(diffs):.3f}"]
+                else:
+                    cells += ["-", "-", "-"]
+            if n:
+                lines.append(f"| {lg} | {n} | " + " | ".join(cells) + " |")
     # mean rank on F1 per log (1 = best), over the logs every version has
     logs = [lg for lg in LOGS if all(any(r["log"] == lg and r["version"] == v for r in rows) for v in VERSIONS)]
     if logs:
@@ -498,6 +614,7 @@ def rules_figures(args, settings):
 
 
 def build_outputs(args, settings):
+    gnn_summary(args.out_dir, LOGS)
     rules_figures(args, settings)
     rows = finished_rows(args)
     if not rows:
@@ -522,6 +639,9 @@ def main():
                     help="NAME=FOLDER of each version: FOLDER is a study with best_parameters_bo.csv (relative to "
                          "the repository, to tests/bayesian_optimization, or absolute); the first version is the base "
                          "of the paired tests")
+    ap.add_argument("--pairs", nargs="*", default=[],
+                    help="more paired tests A:B (B against A, two version names) besides every version against the "
+                         "first")
     ap.add_argument("--logs", nargs="+", default=None, help="only these logs of the set")
     ap.add_argument("--seeds", type=int, default=11)
     ap.add_argument("--seed-start", type=int, default=0,
@@ -577,6 +697,7 @@ def main():
         LABEL[v] = f"{v}: {tuner} on {bo_logs}{trials}"
         COLOR[v], MARKER[v] = PALETTE[i % len(PALETTE)], MARKERS[i % len(MARKERS)]
     BASE, NEWS = list(VERSIONS)[0], tuple(list(VERSIONS)[1:])
+    PAIRS[:] = pairs_of(list(VERSIONS), args.pairs)
     if args.plot_only:
         build_outputs(args, settings)
         return
@@ -596,7 +717,7 @@ def main():
         tasks = []
     have = {(r["log"], r["version"]) for r in current_rule_rows(args, settings)}
     tasks = [dict(kind="rules", log=lg, logs_dir=args.logs_dir, all_settings=settings) for lg in rule_logs
-             if any((lg, v) not in have for v in VERSIONS)] + tasks
+             if any((lg, v) not in have for v in VERSIONS if has_rules(settings[v]))] + tasks
     cores, _ = C.physical_cores()
     workers = args.workers or cores
     budget = (args.memory_gb or memory_limit_gb()) * args.memory_share
@@ -624,7 +745,10 @@ def main():
                               + ", ".join(f"{x['version']} keeps {x['kept']}" for x in r["rows"]) + f" {r['error']}",
                               flush=True)
                         continue
+                    gnn = r.pop("_gnn", None)
                     C.append_rows(os.path.join(args.out_dir, "table_runs.csv"), TABLE_FIELDS, [r])
+                    if gnn:
+                        append_gnn_stats(args.out_dir, r, gnn)
                     learn_memory([r])
                     print(f"[{time.strftime('%H:%M:%S')}] {i}/{len(tasks)} {r['log']} {r['version']} seed {r['seed']}: "
                           f"{r['status']} F1 {r.get('f1', '-')} ({r.get('variants_kept', '?')} variants, "

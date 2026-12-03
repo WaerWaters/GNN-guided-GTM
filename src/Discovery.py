@@ -1,5 +1,5 @@
 from src.EventLog import EventLog
-from src.GeneticAlgorithm import GeneticAlgorithm
+from src.GeneticAlgorithm import GeneticAlgorithm, call_with_big_stack
 from src.PetriNet import PetriNet
 from src.ProcessTree import ProcessTree
 
@@ -27,5 +27,6 @@ class Discovery:
             stagnation_limit=kwargs.get("stagnation_limit", 50),
             time_limit=kwargs.get("time_limit", 60),
         )
-        pm4py_net, init, end = our_pt.to_pm4py_pn()
+        # the conversion follows the tree's depth, so it gets the run's big stack too (no RecursionError on deep trees)
+        pm4py_net, init, end = call_with_big_stack(our_pt.to_pm4py_pn)
         return PetriNet.from_pm4py(pm4py_net, init, end), our_pt

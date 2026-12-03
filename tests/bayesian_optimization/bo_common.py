@@ -202,7 +202,7 @@ def run_one(task):
     eval_timeout). Returns a dict with the score (objective on the full log, 0-100) and run information."""
     import numpy as np
     from src.utils import build_hyperparameters, hyperparameters_from_row
-    from src.GeneticAlgorithm import GeneticAlgorithm
+    from src.GeneticAlgorithm import GeneticAlgorithm, call_with_big_stack
     from src.SupressPrints import SuppressPrints
 
     log, p, seed = task["log"], task["params"], task["seed"]
@@ -222,13 +222,18 @@ def run_one(task):
         out["first_inductive"] = stats.get("first_inductive", "")  # different trees of the inductive miner in P1
         out["first_repeats"] = stats.get("first_repeats", "")      # repeated trees among its runs
         out["stopped_by"] = "time" if out["time_s"] >= task["time_limit"] - 0.5 else "stagnation"
+        out["tree_nodes"], out["tree_depth"] = tree_size(tree)
+        chooser = hp["mutator"].chooser
+        if hasattr(chooser, "summary"):   # the GNN chooser: its share of the run's time
+            s = chooser.summary()
+            out["chooser_seconds"] = round(s["seconds"] + s["setup_seconds"], 3)
         # None if the time limit came before the first population was scored (e.g. a filter that keeps thousands of
         # variants): the run still gets its score on the full log below, so the BO learns that the setting is bad
         # instead of losing the trial
         fitness = tree.get_fitness()
         out["filtered_objective"] = round(fitness, 4) if fitness is not None else ""
-        with SuppressPrints():
-            out["score"] = round(_full_objective(task["logs_dir"], log).fitness(tree), 4)
+        with SuppressPrints():   # with GTM's big stack: a very deep final tree must not end in a RecursionError
+            out["score"] = round(call_with_big_stack(_full_objective(task["logs_dir"], log).fitness, tree), 4)
         if task.get("pm4py_metrics"):
             out.update(_pm4py_metrics(el, tree, task.get("eval_timeout", 1800)))
     except Exception as e:  # the trial records what went wrong
@@ -241,12 +246,15 @@ def _pm4py_metrics(el, tree, timeout):
     """The benchmark metrics on the full log with pm4py (as in the results tables). On a timeout the metrics
     computed so far are kept and status says eval_timeout."""
     from src.Evaluator import SingleEvaluator
+    from src.GeneticAlgorithm import call_with_big_stack
     from src.PetriNet import PetriNet
     from src.SupressPrints import SuppressPrints
     res = {}
     try:
         with SuppressPrints():
-            net, im, fm = tree.to_pm4py_pn()
+            # the conversion follows the tree's depth (GTM's big stack); the metrics work on the flat Petri net and
+            # stay in this thread, where the timeout's alarm signal arrives
+            net, im, fm = call_with_big_stack(tree.to_pm4py_pn)
             ev = SingleEvaluator(pn=PetriNet.from_pm4py(net, im, fm), eventlog=el, pt=None)
             res["fitness"] = _with_timeout(lambda: ev.get_replay_fitness()["log_fitness"], timeout)
             res["precision"] = _with_timeout(ev.get_precision, timeout)
@@ -259,8 +267,27 @@ def _pm4py_metrics(el, tree, timeout):
 
 
 # ----------------------------------------------------------------------------------------------- files
+def tree_size(tree):
+    """(nodes, depth) of a process tree, without recursion (trees can be thousands of levels deep); a single
+    leaf has depth 1."""
+    nodes, depth, stack = 0, 0, [(tree, 1)]
+    while stack:
+        node, d = stack.pop()
+        nodes += 1
+        depth = max(depth, d)
+        stack.extend((c, d + 1) for c in node.children)
+    return nodes, depth
+
+
 def append_rows(path, fields, rows):
-    new = not os.path.exists(path)
+    """Appends rows to a CSV file. A file that exists keeps its columns: columns added to a script later are left
+    out of an older results file instead of shifting its columns."""
+    new = not os.path.exists(path) or os.path.getsize(path) == 0
+    if not new:
+        with open(path, newline="", encoding="utf-8") as fh:
+            header = next(csv.reader(fh), None)
+        if header:
+            fields = header
     with open(path, "a", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
         if new:

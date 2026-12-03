@@ -1,0 +1,4 @@
+config_id,seeds_tuning,cost_tuning,runs,cost_check,mean_f1,consistency,objective_2013-cp,objective_2012,objective_Sepsis,objective_BPIC14_f,objective_BPIC15_3f,population_size,elite_count,random_count,tournament_size,tournament_mutation_rate,crossover_probability,log_filtering,coverage,min_support,activity_floor,chosen
+207,6,0.5218,55,0.7139,0.9632,0.9636,94.913,91.338,94.372,90.102,91.076,42,18,3,21,0.7818,0.3232,0.005032,0.7772,0.005563,0.0993,
+171,6,0.7398,55,0.8601,0.9614,0.9818,95.063,91.585,94.583,86.953,91.312,43,16,3,25,0.7505,0.2619,0.02241,0.7819,0.008777,0.0955,yes
+99,6,0.8292,55,0.9769,0.9545,0.9636,95.271,93.395,93.752,88.009,88.041,46,5,7,21,0.7724,0.1168,0.008542,0.9599,0.00304,0.0522,

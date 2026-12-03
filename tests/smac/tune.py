@@ -36,6 +36,13 @@ RandomCount <= PopulationSize and 2 <= TournamentSize <= PopulationSize always h
     full         the given ranges (A_ext's)
     restricted   around the good runs of an earlier SMAC study (wider edges)
     custom       Daniel's own ranges
+    random       the final tuning's ranges (Daniel's, 3 Dec 2026): restricted with population 20-50, tournament share
+                 0.2-1, mutation 0.6-1, crossover 0-0.5; GTM's random choice
+    gnn          GTM with the GNN choosing the mutations: random's ranges plus the GNN chooser's temperature gnn_tau
+                 and exploration share gnn_eps (src/gnn/chooser.GNNChooser)
+A space file may also search gnn_tau and gnn_eps, and set the chooser's other columns under "fixed" ("chooser":
+"gnn", "gnn_model": the weights, "gnn_scope"); those columns then go into every run, runs.csv and
+best_parameters_bo.csv. Without them GTM's random choice runs, as before.
 
 Outputs (--out-dir, default tests/smac/results_tune_<space>; the 1 Dec 2026 studies are results_lv_<space>):
     runs.csv                 every tuning run (setting, seed, log, objective, generations, time, first population)
@@ -66,29 +73,39 @@ sys.path.insert(0, HERE)
 import smac_common as S  # noqa: E402  (tuning logs, full space, Pool, run_task, counts, SMAC state)
 C = S.C
 
-NAMES = list(S.SPACE)  # the 10 searched hyperparameters
+NAMES = list(S.SPACE)  # the searched hyperparameters: GTM's 10, plus the chooser's if the space names them (main)
 INT_NAMES = {"population_size"}
 CHECK_SEED_START = 5000
-RUN_FIELDS = (["key", "config_id", "seed", "log", "status", "score", "filtered_objective", "generations", "time_s",
-               "first_inductive", "first_repeats", "error", "finished"] + NAMES
-              + ["elite_count", "random_count", "tournament_size"])
+INFO_FIELDS = ["stopped_by", "tree_nodes", "tree_depth", "chooser_seconds"]   # since 3 Dec 2026
 CHECK_FIELDS = (["key", "config_id", "seed", "log", "status", "score", "filtered_objective", "f1", "fitness",
                  "precision", "simplicity", "generalization", "generations", "time_s", "first_inductive",
-                 "first_repeats", "error", "finished"])
+                 "first_repeats", "error", "finished"] + INFO_FIELDS)
+
+
+def run_fields():
+    return (["key", "config_id", "seed", "log", "status", "score", "filtered_objective", "generations", "time_s",
+             "first_inductive", "first_repeats", "error", "finished"] + NAMES
+            + ["elite_count", "random_count", "tournament_size"] + INFO_FIELDS)
 
 
 # ------------------------------------------------------------------------------------------------ space
 def load_space(path):
+    """(description, space, fixed): space = {name: (min, max, log)} for GTM's 10 hyperparameters and the chooser's
+    searched ones (gnn_tau, gnn_eps, optional); fixed = the chooser's fixed columns ("fixed": {"chooser": "gnn",
+    "gnn_model": ..., "gnn_scope": ...}; none: GTM's random choice)."""
     with open(path, encoding="utf-8") as fh:
         raw = json.load(fh)
+    unknown = [k for k in raw if k not in S.FULL_SPACE and k not in ("description", "fixed")]
+    if unknown:
+        sys.exit(f"{path}: unknown entries {unknown} (allowed: {list(S.FULL_SPACE)}, description, fixed)")
     space = {}
-    for name in NAMES:
+    for name in list(S.SPACE) + [n for n in S.CHOOSER_SPACE if n in raw]:
         v = raw.get(name)
         if not isinstance(v, list) or len(v) not in (2, 3):
             sys.exit(f"{path}: {name} needs [min, max] (or [min, max, \"log\"]), not {v!r}")
         lo, hi = float(v[0]), float(v[1])
         log = len(v) == 3 and v[2] == "log"
-        full_lo, full_hi, _ = S.SPACE[name]
+        full_lo, full_hi, _ = S.FULL_SPACE[name]
         if not lo < hi:
             sys.exit(f"{path}: {name} min {lo} must be below max {hi}")
         if lo < full_lo or hi > full_hi:
@@ -96,7 +113,18 @@ def load_space(path):
         if log and lo <= 0:
             sys.exit(f"{path}: {name} on a log scale needs min > 0")
         space[name] = (lo, hi, log)
-    return raw.get("description", ""), space
+    fixed = raw.get("fixed") or {}
+    bad = [k for k in fixed if k not in S.CHOOSER_COLS or k in space]
+    if bad:
+        sys.exit(f"{path}: fixed may only set the chooser's columns that are not searched ({S.CHOOSER_COLS}), not {bad}")
+    searched = [n for n in S.CHOOSER_SPACE if n in space]
+    if searched and str(fixed.get("chooser", "")).lower() != "gnn":
+        sys.exit(f"{path}: {searched} are the GNN chooser's; fixed needs \"chooser\": \"gnn\" and its \"gnn_model\"")
+    if str(fixed.get("chooser", "")).lower() == "gnn":
+        model = fixed.get("gnn_model") or ""
+        if not os.path.exists(model if os.path.isabs(model) else os.path.join(S.ROOT, model)):
+            sys.exit(f"{path}: the GNN's weights {model!r} do not exist (export them with GNN/export.py)")
+    return raw.get("description", ""), space, fixed
 
 
 def config_space(space, seed):
@@ -119,7 +147,7 @@ def key_of(params):
 def make_task(args, log, params, seed, metrics=False):
     folder, file = S.TUNING_LOGS[log]
     return dict(log=log, file=file, logs_dir=os.path.join(args.event_logs_dir, folder), space=params,
-                params=S.counts(params),
+                params=S.counts(params, args.fixed),
                 seed=seed, time_limit=args.time_limit, stagnation_limit=args.stagnation_limit,
                 pm4py_metrics=metrics, eval_timeout=args.eval_timeout)
 
@@ -238,7 +266,7 @@ def tune(args, space, run=True):
                 row = dict(res, key=trial.key, config_id=rh.get_config_id(trial.info.config), seed=trial.seed,
                            log=task["log"], finished=time.strftime("%Y-%m-%d %H:%M:%S"), **trial.params,
                            **{k: task["params"][k] for k in ("elite_count", "random_count", "tournament_size")})
-                C.append_rows(runs_path, RUN_FIELDS, [row])
+                C.append_rows(runs_path, run_fields(), [row])
                 cache[(trial.key, trial.seed, task["log"])] = row
                 trial.results[task["log"]] = row
                 yield trial
@@ -364,7 +392,7 @@ def check(args, smac, norm, short, run=True):
         for lg in args.logs:
             sc = [float(r["score"]) for (s, l), r in mine.items() if l == lg and r.get("score") not in (None, "")]
             res[f"objective_{lg}"] = round(statistics.mean(sc), 3) if sc else ""
-        res.update(S.as_best_parameters(params_of(config)))
+        res.update(S.as_best_parameters(params_of(config), args.fixed))
         out.append(res)
     best = min(r["cost_check"] for r in out)
     close = [r for r in out if r["cost_check"] <= best + args.tie]
@@ -397,7 +425,7 @@ def edges(space, params):
             pos = (math.log(v) - math.log(lo)) / (math.log(hi) - math.log(lo))
         else:
             pos = (v - lo) / (hi - lo)
-        full_lo, full_hi, _ = S.SPACE[n]
+        full_lo, full_hi, _ = S.FULL_SPACE[n]
         if pos <= 0.05:
             out.append((n, "lower", lo, lo > full_lo))
         elif pos >= 0.95:
@@ -416,21 +444,23 @@ def outputs(args, smac, norm, space, description, checked):
         rows.append(dict(config_id=cid, seeds=n, mean_cost=round(rh.get_cost(config), 4) if n else "",
                          incumbent="yes" if config == inc else "", shortlist="yes" if cid in short_ids else "",
                          **{f"space_{k}": round(v, 6) for k, v in params_of(config).items()},
-                         **S.as_best_parameters(params_of(config))))
+                         **S.as_best_parameters(params_of(config), args.fixed)))
     rows.sort(key=lambda r: (-r["seeds"], r["mean_cost"] if r["mean_cost"] != "" else 1e9))
     if rows:
         _write(os.path.join(args.out_dir, "configs.csv"), rows)
     if inc is not None:
-        _write(os.path.join(args.out_dir, "incumbent_parameters.csv"), [S.as_best_parameters(params_of(inc))])
+        _write(os.path.join(args.out_dir, "incumbent_parameters.csv"), [S.as_best_parameters(params_of(inc), args.fixed)])
     chosen_row = checked[1] if checked else None
     if chosen_row is None and inc is not None and args.skip_check:
-        chosen_row = dict(config_id=rh.get_config_id(inc), **S.as_best_parameters(params_of(inc)))
+        chosen_row = dict(config_id=rh.get_config_id(inc), **S.as_best_parameters(params_of(inc), args.fixed))
     if chosen_row is not None:
-        _write(os.path.join(args.out_dir, "best_parameters_bo.csv"), [{k: chosen_row[k] for k in S.PARAM_COLS}])
+        _write(os.path.join(args.out_dir, "best_parameters_bo.csv"),
+               [{k: chosen_row[k] for k in S.param_cols(args.fixed, NAMES)}])
     with open(os.path.join(args.out_dir, "settings.json"), "w") as fh:
         json.dump({"logs": list(args.logs), "tuner": "SMAC3 2.4.1 (algorithm configuration facade), standalone",
                    "space": args.space_name,
-                   "space_ranges": {n: list(v) for n, v in space.items()}, "n_trials": args.n_trials,
+                   "space_ranges": {n: list(v) for n, v in space.items()}, "fixed": args.fixed,
+                   "n_trials": args.n_trials,
                    "unit": "trials", "n_start": args.n_start, "max_seeds": args.max_seeds,
                    "chosen": chosen_row["config_id"] if chosen_row else None,
                    "incumbent": rh.get_config_id(inc) if inc is not None else None}, fh, indent=1)
@@ -444,6 +474,8 @@ def outputs(args, smac, norm, space, description, checked):
              "| Hyperparameter | Range | Scale |", "|---|---|---|"]
     for n, (lo, hi, log) in space.items():
         lines.append(f"| {n} | {lo:g} - {hi:g} | {'log' if log else 'linear'} |")
+    if args.fixed:
+        lines += ["", "Fixed: " + ", ".join(f"{k} = {v}" for k, v in args.fixed.items())]
     if norm:
         lines += ["", f"Zero points and units from the start phase ({norm['n_start']} settings, one seed):", "",
                   "| Log | Runs | Best | Median (all) | Zero point | Unit |", "|---|---|---|---|---|---|"]
@@ -466,9 +498,20 @@ def outputs(args, smac, norm, space, description, checked):
                          + f" | {'**chosen**' if r['chosen'] else ''} |")
         lines += ["", f"Chosen (lowest check cost; within {args.tie} of it the most consistent): setting "
                       f"{chosen['config_id']}", "", "| Hyperparameter | Value |", "|---|---|"]
-        for k in S.PARAM_COLS:
+        for k in S.param_cols(args.fixed, NAMES):
             lines.append(f"| {k} | {chosen[k]} |")
         cfg = [c for c in rh.get_configs() if rh.get_config_id(c) == chosen["config_id"]][0]
+        mine = [r for r in C.read_csv(os.path.join(args.out_dir, "check_runs.csv"))
+                if r["key"] == key_of(params_of(cfg)) and r.get("time_s") not in (None, "")]
+        spent = [float(r["chooser_seconds"]) for r in mine if r.get("chooser_seconds") not in (None, "")]
+        if spent:   # the GNN chooser's time inside the runs' 60 s
+            lines += ["", f"The chooser's share of the run time (chosen setting, check runs): "
+                          f"{100 * sum(spent) / sum(float(r['time_s']) for r in mine):.1f} %"]
+        nodes = [float(r["tree_nodes"]) for r in mine if r.get("tree_nodes") not in (None, "")]
+        if nodes:
+            lines += ["", f"Final trees (chosen setting, check runs): {statistics.mean(nodes):.0f} nodes on average, "
+                          f"at most {max(nodes):.0f}; depth at most "
+                          f"{max(float(r['tree_depth']) for r in mine if r.get('tree_depth') not in (None, '')):.0f}"]
         warn = edges(space, params_of(cfg))
         if warn:
             lines += ["", "**At the edge of the space** (within 5% of the range):", ""]
@@ -516,7 +559,8 @@ def main():
     args = ap.parse_args()
     path = args.space if args.space.endswith(".json") else os.path.join(HERE, "spaces", f"{args.space}.json")
     args.space_name = os.path.splitext(os.path.basename(path))[0]
-    description, space = load_space(path)
+    description, space, args.fixed = load_space(path)
+    NAMES[:] = list(space)   # GTM's 10 hyperparameters, then the chooser's searched ones (gnn_tau, gnn_eps)
     unknown = [lg for lg in args.logs if lg not in S.TUNING_LOGS]
     if unknown:
         sys.exit(f"unknown tuning logs {unknown}; choose from {list(S.TUNING_LOGS)}")
@@ -527,13 +571,16 @@ def main():
     args.out_dir = os.path.abspath(args.out_dir or os.path.join(HERE, f"results_tune_{args.space_name}"))
     os.makedirs(args.out_dir, exist_ok=True)
     saved = os.path.join(args.out_dir, "space.json")
+    this = {n: list(v) for n, v in space.items()}
+    if args.fixed:
+        this["fixed"] = args.fixed
     if os.path.exists(saved):
         with open(saved) as fh:
-            if json.load(fh) != {n: list(v) for n, v in space.items()}:
+            if json.load(fh) != this:
                 sys.exit(f"{path} differs from the space this study started with ({saved}); use a new --out-dir")
     else:
         with open(saved, "w") as fh:
-            json.dump({n: list(v) for n, v in space.items()}, fh, indent=1)
+            json.dump(this, fh, indent=1)
     t0 = time.time()
     smac, norm = tune(args, space, run=not args.summary_only)
     checked = None

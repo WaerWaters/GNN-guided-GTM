@@ -1,6 +1,7 @@
 """Convergence test: how fast each version finds its model.
 
-Every version runs on the 10 benchmark logs with 11 seeds (--seeds) for the full time limit (60 s; no stagnation stop, so every
+Every version runs on the 10 benchmark logs (--log-set validation: the validation logs, for choosing GNN settings)
+with 11 seeds (--seeds) for the full time limit (60 s; no stagnation stop, so every
 run has a whole curve). After each generation the best tree found so far is noted; whenever it changes, its
 objective on the FULL log is computed afterwards (GTM's objective, C++ replay, the score of the tuning), so versions with
 different variant filters are compared on the same scale. The clock of a run is that of the algorithm itself; the
@@ -19,6 +20,13 @@ default restricted=tests/smac/results_lv_restricted, the setting of best_paramet
 Outputs (--out-dir, default tests/convergence/results_convergence):
     convergence_points.csv   per run: every change of the best tree (generation, seconds, objective on the filtered
                              log and on the full log) and a last row "end" (generations and time of the whole run)
+    convergence_checkpoints.csv / .md   per log and version: the mean full-log objective at fixed generations (10 ...
+                             400) and seconds (5 ... 60)
+    convergence_paired.md / .csv   every version against the first, and each pair of --pairs A:B (same seed):
+                             differences at fixed generations and
+                             seconds per log and over all logs (Wilcoxon), and the runs whose full-log objective fell
+    gnn_stats.csv, gnn_summary.md   versions with the GNN chooser: its share of the run time, ms per call, cache,
+                             fallbacks (per run / per log and version)
     convergence_summary.csv / .md   per log and version (means over the seeds): final objective on the full log,
                              generations, seconds to the first generation (mean and slowest seed), and the time and
                              generation at which a run reached 95 % and 99 % of its own improvement (from its first
@@ -31,6 +39,9 @@ Outputs (--out-dir, default tests/convergence/results_convergence):
                              the generation every run of every log reached). Over time a version's line starts when
                              every run of every log has its first generation (the legend says when), so the mean does
                              not jump when a slow log joins
+    stagnation_<version>.png/.pdf, stagnation_<version>_linear.png/.pdf   per log every seed's curve and where GTM's
+                             stagnation stop (limit 50, as in the benchmark) would have ended it (plot_stagnation.py;
+                             seconds on a log and a linear axis)
 
 Resumable: runs that are in convergence_points.csv are not run again. --plot-only rebuilds the outputs.
 
@@ -68,7 +79,7 @@ def run(task):
     from src.FileLoader import FileLoader
     from src.Objective import Objective
     from src.utils import build_hyperparameters
-    from src.GeneticAlgorithm import GeneticAlgorithm
+    from src.GeneticAlgorithm import GeneticAlgorithm, call_with_big_stack
     from src.SupressPrints import SuppressPrints
 
     base = {"log": task["log"], "version": task["version"], "seed": task["seed"]}
@@ -77,8 +88,13 @@ def run(task):
             el = FileLoader.load_eventlog(os.path.join(task["logs_dir"], V.FILES[task["log"]]))
         random.seed(task["seed"])
         np.random.seed(task["seed"])
-        hp = build_hyperparameters(**V.hp_arguments(task["settings"]))
-        ga = GeneticAlgorithm()
+        original = (V.original_module() if str(task["settings"].get("algorithm", "")).lower() == "original"
+                    else None)
+        if original is not None:   # the GTM paper's published code (tests/original_gtm/original.py)
+            ga, hp = original.new_run(task["settings"])
+        else:
+            hp = build_hyperparameters(**V.hp_arguments(task["settings"]))
+            ga = GeneticAlgorithm()
 
         # note the best tree so far after every generation, with the run's clock (works with any version's code)
         best = {"fitness": None, "tree": None}
@@ -98,15 +114,19 @@ def run(task):
         ga.monitor.observe = watch
 
         with SuppressPrints():
-            ga.run(eventlog=el, stagnation_limit=task["stagnation_limit"], time_limit=task["time_limit"], **hp)
+            if original is not None:
+                original.run_ga(ga, hp, el, task["time_limit"], task["stagnation_limit"])
+            else:
+                ga.run(eventlog=el, stagnation_limit=task["stagnation_limit"], time_limit=task["time_limit"], **hp)
 
         full = Objective(dict(C.OBJECTIVE))
+        ours = original.to_our_tree if original is not None else (lambda t: t)   # scored like every version's
         with SuppressPrints():
             full.set_event_log(el)
+            # with GTM's big stack: a very deep tree must not end the run's record in a RecursionError
+            scores = call_with_big_stack(lambda: [full.fitness(ours(tree)) for _, _, _, tree in changes])
         rows = []
-        for generation, elapsed, f, tree in changes:
-            with SuppressPrints():
-                score = full.fitness(tree)
+        for (generation, elapsed, f, tree), score in zip(changes, scores):
             rows.append(dict(base, kind="change", generation=generation, time_s=round(elapsed, 3),
                              filtered_objective=round(f, 4), full_objective=round(score, 4), status="ok", error=""))
         last = rows[-1] if rows else {}
@@ -114,6 +134,9 @@ def run(task):
                          filtered_objective=last.get("filtered_objective", ""),
                          full_objective=last.get("full_objective", ""), status="ok" if rows else "error",
                          error="" if rows else "no generation was evaluated"))
+        chooser = getattr(hp["mutator"], "chooser", None)
+        if hasattr(chooser, "summary"):   # the GNN chooser: its time and calls (gnn_stats.csv)
+            rows[-1]["gnn"] = dict(chooser.summary(), run_seconds=watch.last[1])
         return rows
     except Exception as e:
         return [dict(base, kind="end", status="error", error=f"{type(e).__name__}: {e}"[:300])]
@@ -311,7 +334,151 @@ def mean_figures(args, runs, logs, plt):
 def build_outputs(args):
     runs = runs_of(C.read_csv(os.path.join(args.out_dir, "convergence_points.csv")))
     summary(args, runs)
+    checkpoints(args, runs)
+    paired(args, runs)
+    gnn_summary(args)
     figures(args, runs)
+    stagnation_figures(args)
+
+
+CHECK_GENERATIONS = (10, 25, 50, 100, 200, 400)
+CHECK_SECONDS = (5, 10, 20, 30, 45, 60)
+
+
+def checkpoints(args, runs):
+    """convergence_checkpoints.csv / .md: per log and version, the mean full-log objective of the best tree so far
+    at fixed generations (the quality of the search per generation) and at fixed seconds (with its cost), over the
+    seeds that got that far (a generation is shown only when every seed reached it)."""
+    rows = []
+    for log in LOGS:
+        for v in VERSIONS:
+            rs = [runs[k] for k in runs if k[0] == log and k[1] == v]
+            if not rs:
+                continue
+            row = {"Log": log, "Version": v, "Runs": len(rs)}
+            for g in CHECK_GENERATIONS:
+                vals = [value_at(c, g, 0) for c, e in rs if e[0] >= g]
+                row[f"gen {g}"] = round(statistics.mean(vals), 3) if len(vals) == len(rs) and None not in vals else ""
+            for t in CHECK_SECONDS:
+                vals = [value_at(c, t, 1) for c, _ in rs]
+                row[f"{t} s"] = round(statistics.mean(vals), 3) if None not in vals else ""
+            rows.append(row)
+    if not rows:
+        return
+    stem = os.path.join(args.out_dir, "convergence_checkpoints")
+    with open(stem + ".csv", "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    cols = list(rows[0])
+    with open(stem + ".md", "w", encoding="utf-8") as fh:
+        fh.write("# Objective at fixed generations and seconds\n\nMean over the seeds of GTM's objective (full log) "
+                 "of the best tree so far. A generation column is empty when a seed did not reach it; a seconds "
+                 "column is empty when a seed had no generation by then.\n\n")
+        fh.write("| " + " | ".join(cols) + " |\n|" + "---|" * len(cols) + "\n")
+        for r in rows:
+            fh.write("| " + " | ".join(str(r[c]) for c in cols) + " |\n")
+    print(f"wrote {stem}.md")
+
+
+def gnn_summary(args):
+    """gnn_summary.md (run_validation.gnn_summary): the GNN chooser's share of the run time per log and version."""
+    V.gnn_summary(args.out_dir, LOGS)
+
+
+def paired(args, runs):
+    """convergence_paired.md / .csv: every version against the first (same log and seed): the difference of the
+    full-log objective of the best tree so far at fixed generations and seconds, per log and over all logs (mean,
+    median, wins / losses, Wilcoxon p); and the runs whose full-log objective fell by more than DROP points from its
+    highest value during the run (the best tree on the filtered log got worse on the whole log)."""
+    versions = list(VERSIONS)
+    if len(versions) < 2:
+        return
+    pairs = V.pairs_of(versions, getattr(args, "pairs", []))
+    points = [("gen", g) for g in (10, 25, 50, 100)] + [("s", t) for t in (10, 20, 30, 60)]
+
+    def value(changes, end, kind, x):
+        if kind == "gen":
+            return value_at(changes, x, 0) if end[0] >= x else None
+        return value_at(changes, x, 1)
+    rows, lines = [], [f"# Every version against {versions[0]}" + (" (and the pairs of --pairs)"
+                                                                   if len(pairs) > len(versions) - 1 else ""), "",
+                       "Difference of GTM's objective on the full log of the best tree so far (version minus the "
+                       "one it is compared with, same log and seed), at fixed generations and seconds. Wins / losses: "
+                       "pairs more than 0.05 higher / lower. A generation is compared only where both runs reached "
+                       "it.", ""]
+    for base, new in pairs:
+        lines += [f"## {new} against {base}", "",
+                  "| Log | " + " | ".join(f"{'gen ' if k == 'gen' else ''}{x}{' s' if k == 's' else ''}"
+                                         for k, x in points) + " |",
+                  "|---|" + "---|" * len(points)]
+        pooled = {p: [] for p in points}
+        for log in list(LOGS) + ["All logs"]:
+            cells = []
+            for p in points:
+                if log == "All logs":
+                    diffs = pooled[p]
+                else:
+                    diffs = []
+                    for (lg, v, sd), (changes, end) in runs.items():
+                        if lg != log or v != base or (lg, new, sd) not in runs:
+                            continue
+                        c2, e2 = runs[(lg, new, sd)]
+                        a, b = value(changes, end, *p), value(c2, e2, *p)
+                        if a is not None and b is not None:
+                            diffs.append(b - a)
+                    pooled[p] += diffs
+                if diffs:
+                    pv = V.wilcoxon_p(diffs)
+                    cells.append(f"{statistics.mean(diffs):+.2f} [{statistics.median(diffs):+.2f}] "
+                                 f"{sum(d > 0.05 for d in diffs)}/{sum(d < -0.05 for d in diffs)}"
+                                 f"{' p ' + format(pv, '.3f') if log == 'All logs' or len(diffs) >= 6 else ''}")
+                    rows.append({"version": new, "against": base, "log": log, "point": f"{p[0]} {p[1]}",
+                                 "pairs": len(diffs),
+                                 "mean": round(statistics.mean(diffs), 4), "median": round(statistics.median(diffs), 4),
+                                 "wins": sum(d > 0.05 for d in diffs), "losses": sum(d < -0.05 for d in diffs),
+                                 "p": round(pv, 4)})
+                else:
+                    cells.append("-")
+            lines.append(f"| {log} | " + " | ".join(cells) + " |")
+        lines.append("")
+    lines += [f"## Full-log drops (best tree so far fell by more than {DROP} points on the full log during the run)",
+              "", "| Version | Runs | Runs with a drop | Largest drop | Where |", "|---|---|---|---|---|"]
+    for v in versions:
+        drops = []
+        n = 0
+        for (lg, vv, sd), (changes, _) in runs.items():
+            if vv != v:
+                continue
+            n += 1
+            full = [c[2] for c in changes]
+            drop = max(full) - full[-1]
+            if drop > DROP:
+                drops.append((drop, lg, sd))
+        where = ", ".join(f"{lg} seed {sd} ({d:.1f})" for d, lg, sd in sorted(drops, reverse=True)[:6])
+        lines.append(f"| {v} | {n} | {len(drops)} | {max([d for d, _, _ in drops], default=0):.1f} | {where} |")
+    stem = os.path.join(args.out_dir, "convergence_paired")
+    if rows:
+        with open(stem + ".csv", "w", newline="", encoding="utf-8") as fh:
+            w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+            w.writeheader()
+            w.writerows(rows)
+    with open(stem + ".md", "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    print(f"wrote {stem}.md")
+
+
+DROP = 1.0
+
+
+def stagnation_figures(args):
+    """Per version: the curves of every seed and where GTM's stagnation stop (limit 50, +0.05; as in the benchmark)
+    would have ended each run (plot_stagnation.py), with seconds on a log and on a linear axis."""
+    import plot_stagnation
+    for v in VERSIONS:
+        for linear in (False, True):
+            plot_stagnation.draw(args.out_dir, v, limit=args.stagnation_figure_limit, linear=linear, verbose=False)
+    print("wrote stagnation_<version>.png/.pdf and stagnation_<version>_linear.png/.pdf")
 
 
 # ------------------------------------------------------------------------------------------------ main
@@ -319,12 +486,16 @@ VERSIONS = {}
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Convergence of each version on the benchmark logs.")
+    ap = argparse.ArgumentParser(description="Convergence of each version on the benchmark (or validation) logs.")
     ap.add_argument("--versions", nargs="+", default=V.DEFAULT_VERSIONS,
                     help="NAME=FOLDER of each version (as in run_validation.py)")
-    ap.add_argument("--logs-dir", default=os.path.join(ROOT, "GNN", "GNN_training", "event_logs", "test"))
+    ap.add_argument("--log-set", choices=["benchmark", "validation"], default="benchmark",
+                    help="the 10 benchmark logs (default) or the validation logs (choosing GNN settings)")
+    ap.add_argument("--logs-dir", default=None, help="folder of the logs (default: test/ or bo_candidates/)")
     ap.add_argument("--out-dir", default=os.path.join(HERE, "results_convergence"))
     ap.add_argument("--logs", nargs="+", default=None, help="only these benchmark logs")
+    ap.add_argument("--pairs", nargs="*", default=[],
+                    help="more paired comparisons A:B (B against A) besides every version against the first")
     ap.add_argument("--seeds", type=int, default=11)
     ap.add_argument("--seed-start", type=int, default=0,
                     help="first seed (default 0): the runs use seeds seed-start ... seed-start + seeds - 1")
@@ -333,8 +504,13 @@ def main():
                     help="stop a run after this many generations without improvement (default: never)")
     ap.add_argument("--workers", type=int, default=0, help="most runs at the same time (default: all cores)")
     V.add_memory_options(ap)
+    ap.add_argument("--stagnation-figure-limit", type=int, default=50,
+                    help="the stagnation limit whose stops the stagnation figures show (default 50, as in GTM)")
     ap.add_argument("--plot-only", action="store_true")
     args = ap.parse_args()
+    LOGS.clear()
+    LOGS.update(V.LOG_SETS[args.log_set][0])
+    args.logs_dir = args.logs_dir or os.path.join(ROOT, "GNN", "GNN_training", "event_logs", V.LOG_SETS[args.log_set][1])
     args.logs = args.logs or list(LOGS)
     args.out_dir = os.path.abspath(args.out_dir)
     os.makedirs(args.out_dir, exist_ok=True)
@@ -385,7 +561,14 @@ def main():
                     running.pop(fut)
                     i += 1
                     rows = fut.result()
+                    gnn = rows[-1].pop("gnn", None)
                     C.append_rows(os.path.join(args.out_dir, "convergence_points.csv"), POINT_FIELDS, rows)
+                    if gnn:
+                        kinds = gnn.pop("kinds", {})
+                        stat = dict({k: rows[-1][k] for k in ("log", "version", "seed")},
+                                    **{k: (round(v, 4) if isinstance(v, float) else v) for k, v in gnn.items()},
+                                    **{f"kind_{k}": n for k, n in kinds.items()})
+                        C.append_rows(os.path.join(args.out_dir, "gnn_stats.csv"), list(stat), [stat])
                     end = rows[-1]
                     print(f"[{time.strftime('%H:%M:%S')}] {i}/{len(tasks)} {end['log']} {end['version']} seed "
                           f"{end['seed']}: {end['status']} {end.get('generation', '?')} gens, full objective "

@@ -34,9 +34,11 @@ The code builds on the original GTM of Axelsen, Kowalski, Nygård and Srba,
 │   ├── Filtering.py          # variant filtering (coverage, min support, activity floor)
 │   ├── Mutator.py            # one generation: elite and random trees, tournaments, crossover, mutations
 │   ├── RandomTreeGenerator.py, Objective.py, ProcessTree.py, PetriNet.py, EventLog.py, ...
-│   └── FastTokenBasedReplay/     # C++ token-based replay (fitness and precision), installed with pip
+│   ├── FastTokenBasedReplay/     # C++ token-based replay (fitness and precision), installed with pip
+│   └── gnn/                  # mutations as actions, mutation choosers, the mutation recorder
 ├── tests/                    # tuning, validation, benchmark and convergence scripts, and their results
-└── GNN/GNN_training/event_logs/  # event logs (not in git; see Datasets)
+└── GNN/                      # the GNN: training logs and training data (see GNN/README.md)
+    └── GNN_training/event_logs/  # event logs (not in git; see Datasets)
 ```
 
 ## 🔧 Installation
@@ -123,6 +125,7 @@ The event logs are public (4TU Centre for Research Data, BPI Challenges; see
 size. The test scripts read them from `GNN/GNN_training/event_logs/` (or the folder given with `--logs-dir`):
 `test/` for the benchmark logs and 2013-cp, 2012 and Sepsis, `bo_candidates/` for BPIC14_f and BPIC15_3f (tuning)
 and the validation logs (BPIC15_1f, 2f, 4f, 5f as filtered by Augusto et al. 2019, Receipt, Hospital Billing).
+The GNN's training logs are in `training/` (see [GNN/README.md](GNN/README.md)).
 
 ## 📜 License
 

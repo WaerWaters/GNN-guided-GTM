@@ -1,0 +1,52 @@
+{
+ "population_size": [
+  20.0,
+  50.0,
+  false
+ ],
+ "elite_share": [
+  0.05,
+  0.5,
+  false
+ ],
+ "random_share": [
+  0.0,
+  0.3,
+  false
+ ],
+ "tournament_share": [
+  0.2,
+  1.0,
+  false
+ ],
+ "tournament_mutation_rate": [
+  0.6,
+  1.0,
+  false
+ ],
+ "crossover_probability": [
+  0.0,
+  0.5,
+  false
+ ],
+ "log_filtering": [
+  0.0005,
+  0.03,
+  true
+ ],
+ "coverage": [
+  0.75,
+  1.0,
+  false
+ ],
+ "min_support": [
+  0.002,
+  0.01,
+  false
+ ],
+ "activity_floor": [
+  0.0,
+  0.1,
+  false
+ ]
+}

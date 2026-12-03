@@ -178,4 +178,6 @@ cython_debug/
 .pypirc
 # event logs (large, public; see README) and local backups
 GNN/GNN_training/event_logs/
+# the GNN's training data (GNN/record.py; large, can be made again)
+GNN/data/
 backup_*.zip
