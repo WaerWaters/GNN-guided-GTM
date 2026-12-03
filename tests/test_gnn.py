@@ -276,7 +276,7 @@ class ChooserTests(unittest.TestCase):
         c = chooser_from_row(row)
         self.assertEqual((c.tau, c.eps, c.scope), (0.05, 0.0, "all"))
         c = chooser_from_row(dict(row, gnn_tau="", gnn_eps="0"))
-        self.assertEqual((c.tau, c.eps), (0.25, 0.0))
+        self.assertEqual((c.tau, c.eps), (0.1, 0.0))
         self.assertIsNone(chooser_from_row({"chooser": ""}))
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "smac"))
         import smac_common as S

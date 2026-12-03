@@ -684,7 +684,7 @@ def main():
         bo_logs = ("the paper's 3 logs" if sorted(logs) == sorted(C.PAPER_LOGS) else
                    "4 logs (with BPIC14_f)" if sorted(logs) == sorted(C.ALL_LOGS) else
                    "unknown logs" if logs == ["?"] else ", ".join(logs))
-        trials, tuner = "", "BO"
+        trials, tuner, study = "", "BO", {}
         try:
             import json
             with open(os.path.join(folder, "settings.json")) as fh:
@@ -694,7 +694,8 @@ def main():
             trials = f", {study['n_trials']} {study.get('unit', 'runs' if tuner == 'SMAC' else 'trials')}"
         except (OSError, KeyError, ValueError):
             pass
-        LABEL[v] = f"{v}: {tuner} on {bo_logs}{trials}"
+        # a version that was not tuned itself (e.g. GNN/versions/gnn_tree_t01) names itself with "label"
+        LABEL[v] = f"{v}: {study['label']}" if study.get("label") else f"{v}: {tuner} on {bo_logs}{trials}"
         COLOR[v], MARKER[v] = PALETTE[i % len(PALETTE)], MARKERS[i % len(MARKERS)]
     BASE, NEWS = list(VERSIONS)[0], tuple(list(VERSIONS)[1:])
     PAIRS[:] = pairs_of(list(VERSIONS), args.pairs)

@@ -1,6 +1,6 @@
 import random
 from src.EventLog import EventLog
-from typing import List, Dict, Tuple, Set
+from typing import List
 from src.ProcessTree import ProcessTree, Operator
 from src.Population import Population
 from src.Filtering import Filtering

@@ -1,2 +1,0 @@
-random_creation_rate,elite_rate,population_size,generator,tournament_size,tournament_rate,tournament_mutation_rate,log_filtering,crossover_probability,max_mutation_attempts,duplicate_scope,variant_filtering,coverage
-0.032,0.4123,21,InductiveNoiseInjectionGenerator,0.104,0.5557,0.9734,0.00268,0.296,10,new,capped_coverage,0.9066

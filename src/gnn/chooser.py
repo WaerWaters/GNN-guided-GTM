@@ -46,7 +46,7 @@ class GNNChooser:
     name = "gnn"
     batched = True
 
-    def __init__(self, model_path: str, tau: float = 0.25, eps: float = 0.2, scope: str = "all",
+    def __init__(self, model_path: str, tau: float = 0.1, eps: float = 0.1, scope: str = "all",
                  cache_size: int = 4096):
         if scope not in ("all", "best_parent"):
             raise ValueError(f"scope must be 'all' or 'best_parent', not {scope!r}")

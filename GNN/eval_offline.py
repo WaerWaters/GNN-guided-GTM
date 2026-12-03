@@ -14,7 +14,8 @@ trees and for the populations' best trees alone (the trees GTM mutates most).
 Writes GNN/models/<first model>/offline.md and offline.json.
 
 Usage (from the repository root):
-    python GNN/eval_offline.py --models v1 v1_tree --train v1 --val v1_val
+    python GNN/eval_offline.py --models v1_tree --train v1 --val v1_val
+(phase 3 ran it with --models v1 v1_tree; GNN v1 is v1_tree, the tree-only model)
 """
 import argparse
 import json
@@ -123,7 +124,7 @@ def calibration(scored):
 
 def main():
     ap = argparse.ArgumentParser(description="Offline evaluation of GNN mutation choosers and the gate.")
-    ap.add_argument("--models", nargs="+", default=["v1"])
+    ap.add_argument("--models", nargs="+", default=["v1_tree"])
     ap.add_argument("--train", nargs="+", default=["v1"], help="training datasets (for the baselines)")
     ap.add_argument("--val", nargs="+", default=["v1_val"])
     ap.add_argument("--boosting-samples", type=int, default=60000, help="training samples for gradient boosting")

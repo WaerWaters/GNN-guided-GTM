@@ -1,6 +1,0 @@
-config_id,seeds_tuning,cost_tuning,runs,cost_check,mean_f1,consistency,objective_2013-cp,objective_2012,objective_Sepsis,objective_BPIC14_f,objective_BPIC15_3f,population_size,elite_count,random_count,tournament_size,tournament_mutation_rate,crossover_probability,log_filtering,coverage,min_support,activity_floor,first_population,first_sample,chosen
-575,4,0.1392,55,0.7492,0.9559,0.9636,94.771,93.64,92.788,88.355,91.684,43,3,0,22,0.8101,0.2187,0.0009864,0.7957,0.008194,0.0562,dedup,log_variants,
-529,4,0.2223,55,0.782,0.9573,0.9818,94.66,93.648,92.745,89.27,90.226,44,4,1,25,0.7472,0.2216,0.001027,0.82,0.006653,0.0556,dedup,log_variants,
-786,4,0.3065,55,0.2405,0.9667,0.9818,94.832,93.468,93.999,90.412,90.918,45,3,0,23,0.7262,0.2584,0.0005548,0.8133,0.005683,0.0579,dedup,log_variants,yes
-481,4,0.3173,55,0.6874,0.9403,0.8727,94.727,93.345,91.955,89.512,90.328,48,4,0,29,0.9728,0.184,0.0009382,0.82,0.00937,0.0445,dedup,log_variants,
-183,6,0.3376,55,0.8158,0.9348,0.8909,94.952,93.209,90.648,89.227,89.221,47,7,7,31,0.8575,0.2398,0.0007805,0.9121,0.007978,0.0355,dedup,log_variants,

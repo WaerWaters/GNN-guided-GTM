@@ -36,11 +36,11 @@
 ## Mean rank on mean F1 over 10 logs (1 = best)
 
 - baseline: SMAC on 2013-cp, 2012, Sepsis, BPIC14_f, BPIC15_3f, 1000 trials: 1.60
-- gnn_tree_t01: BO on unknown logs: 1.40
+- gnn_tree_t01: baseline hyperparameters + GNN v1 (v1_tree, tau 0.1, eps 0.1): 1.40
 
 ## Variants kept per log
 
-| Log | baseline: SMAC on 2013-cp, 2012, Sepsis, BPIC14_f, BPIC15_3f, 1000 trials | gnn_tree_t01: BO on unknown logs |
+| Log | baseline: SMAC on 2013-cp, 2012, Sepsis, BPIC14_f, BPIC15_3f, 1000 trials | gnn_tree_t01: baseline hyperparameters + GNN v1 (v1_tree, tau 0.1, eps 0.1) |
 |---|---|---|
 | 2020-rfp | 16 | 16 |
 | 2020-dd | 15 | 15 |
@@ -55,7 +55,7 @@
 
 ## First population: different trees of the inductive miner / repeats among its runs (mean over the runs)
 
-| Log | baseline: SMAC on 2013-cp, 2012, Sepsis, BPIC14_f, BPIC15_3f, 1000 trials | gnn_tree_t01: BO on unknown logs |
+| Log | baseline: SMAC on 2013-cp, 2012, Sepsis, BPIC14_f, BPIC15_3f, 1000 trials | gnn_tree_t01: baseline hyperparameters + GNN v1 (v1_tree, tau 0.1, eps 0.1) |
 |---|---|---|
 | 2020-rfp | 2.0 / 39.0 | 2.0 / 39.0 |
 | 2020-dd | 4.9 / 36.1 | 4.9 / 36.1 |

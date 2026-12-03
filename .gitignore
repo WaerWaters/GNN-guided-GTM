@@ -181,3 +181,6 @@ GNN/GNN_training/event_logs/
 # the GNN's training data (GNN/record.py; large, can be made again)
 GNN/data/
 backup_*.zip
+
+# git bundles (moving commits between machines)
+*.bundle

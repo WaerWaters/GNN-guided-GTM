@@ -124,12 +124,12 @@
 - original: BO on the paper's 3 logs: 3.50
 - original_gnn: BO on the paper's 3 logs: 2.50
 - ours: SMAC on 2013-cp, 2012, Sepsis, BPIC14_f, BPIC15_3f, 1000 trials: 2.00
-- ours_gnn: BO on unknown logs: 2.00
+- ours_gnn: baseline hyperparameters + GNN v1 (v1_tree, tau 0.1, eps 0.1): 2.00
 - Friedman test over the logs: p = 0.028
 
 ## Variants kept per log
 
-| Log | original: BO on the paper's 3 logs | original_gnn: BO on the paper's 3 logs | ours: SMAC on 2013-cp, 2012, Sepsis, BPIC14_f, BPIC15_3f, 1000 trials | ours_gnn: BO on unknown logs |
+| Log | original: BO on the paper's 3 logs | original_gnn: BO on the paper's 3 logs | ours: SMAC on 2013-cp, 2012, Sepsis, BPIC14_f, BPIC15_3f, 1000 trials | ours_gnn: baseline hyperparameters + GNN v1 (v1_tree, tau 0.1, eps 0.1) |
 |---|---|---|---|---|
 | 2020-rfp | 55 | 55 | 16 | 16 |
 | 2020-dd | 61 | 61 | 15 | 15 |
@@ -144,7 +144,7 @@
 
 ## First population: different trees of the inductive miner / repeats among its runs (mean over the runs)
 
-| Log | original: BO on the paper's 3 logs | original_gnn: BO on the paper's 3 logs | ours: SMAC on 2013-cp, 2012, Sepsis, BPIC14_f, BPIC15_3f, 1000 trials | ours_gnn: BO on unknown logs |
+| Log | original: BO on the paper's 3 logs | original_gnn: BO on the paper's 3 logs | ours: SMAC on 2013-cp, 2012, Sepsis, BPIC14_f, BPIC15_3f, 1000 trials | ours_gnn: baseline hyperparameters + GNN v1 (v1_tree, tau 0.1, eps 0.1) |
 |---|---|---|---|---|
 | 2020-rfp | - | - | 2.0 / 39.0 | 2.0 / 39.0 |
 | 2020-dd | - | - | 4.9 / 36.1 | 4.9 / 36.1 |

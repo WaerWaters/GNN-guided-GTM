@@ -33,16 +33,13 @@ RandomCount <= PopulationSize and 2 <= TournamentSize <= PopulationSize always h
     EliteCount = round(elite_share * PopulationSize)
     RandomCount = round(random_share * (PopulationSize - EliteCount))
     TournamentSize = 2 + round(tournament_share * (PopulationSize - 2))
-    full         the given ranges (A_ext's)
-    restricted   around the good runs of an earlier SMAC study (wider edges)
-    custom       Daniel's own ranges
-    random       the final tuning's ranges (Daniel's, 3 Dec 2026): restricted with population 20-50, tournament share
-                 0.2-1, mutation 0.6-1, crossover 0-0.5; GTM's random choice
-    gnn          GTM with the GNN choosing the mutations: random's ranges plus the GNN chooser's temperature gnn_tau
-                 and exploration share gnn_eps (src/gnn/chooser.GNNChooser)
-A space file may also search gnn_tau and gnn_eps, and set the chooser's other columns under "fixed" ("chooser":
-"gnn", "gnn_model": the weights, "gnn_scope"); those columns then go into every run, runs.csv and
-best_parameters_bo.csv. Without them GTM's random choice runs, as before.
+    restricted   around the good runs of an earlier SMAC study (wider edges); the study behind best_parameters.csv
+The other spaces of the tuning history (full, custom, and the 3 Dec 2026 spaces random and gnn of the failed tunings
+with the GNN) are in the git history before the tag gnn-v1.
+A space file may also search the GNN chooser's temperature gnn_tau and exploration share gnn_eps
+(src/gnn/chooser.GNNChooser), and set the chooser's other columns under "fixed" ("chooser": "gnn", "gnn_model": the
+weights, "gnn_scope"); those columns then go into every run, runs.csv and best_parameters_bo.csv. Without them GTM's
+random choice runs, as before.
 
 Outputs (--out-dir, default tests/smac/results_tune_<space>; the 1 Dec 2026 studies are results_lv_<space>):
     runs.csv                 every tuning run (setting, seed, log, objective, generations, time, first population)
@@ -57,9 +54,7 @@ Outputs (--out-dir, default tests/smac/results_tune_<space>; the 1 Dec 2026 stud
 Resumable: running the same command again continues (finished runs are kept; trials that were going are finished).
 
 Usage (from the repository root):
-    python tests/smac/tune.py --space full
     python tests/smac/tune.py --space restricted
-    python tests/smac/tune.py --space custom
 """
 import argparse
 import json
@@ -70,7 +65,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import smac_common as S  # noqa: E402  (tuning logs, full space, Pool, run_task, counts, SMAC state)
+import smac_common as S  # noqa: E402  (tuning logs, search space, Pool, run_task, counts, SMAC state)
 C = S.C
 
 NAMES = list(S.SPACE)  # the searched hyperparameters: GTM's 10, plus the chooser's if the space names them (main)
@@ -529,8 +524,8 @@ def outputs(args, smac, norm, space, description, checked):
 # ------------------------------------------------------------------------------------------------ main
 def main():
     ap = argparse.ArgumentParser(description="Standalone SMAC tuning of our GTM for one search space.")
-    ap.add_argument("--space", default="full",
-                    help="full, restricted, custom (tests/smac/spaces/<name>.json) or the path of a space file")
+    ap.add_argument("--space", default="restricted",
+                    help="restricted (tests/smac/spaces/<name>.json) or the path of a space file")
     ap.add_argument("--out-dir", default=None, help="default tests/smac/results_tune_<space>")
     ap.add_argument("--event-logs-dir", default=os.path.join(S.ROOT, "GNN", "GNN_training", "event_logs"),
                     help="folder with test/ and bo_candidates/")

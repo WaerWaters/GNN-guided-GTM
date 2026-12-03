@@ -1,8 +1,10 @@
 # GNN-guided mutations
 
-GTM picks the type and the place of each mutation at random. The GNN is meant to pick them instead: from the tree
-and the filtered event log L_f it scores every allowed mutation, and GTM samples from those scores. The plan, with
-the phases and their gates, is in the project's plan document.
+GTM picks the type and the place of each mutation at random. The GNN picks them instead: from the tree and the
+filtered event log L_f it scores every allowed mutation, and GTM samples from those scores. **GNN v1** is the model
+`GNN/models/v1_tree` (no activity nodes) with temperature 0.1 and exploration share 0.1, run with the baseline's
+hyperparameters (`GNN/versions/gnn_tree_t01`); its results are [below](#results-of-gnn-v1). The plan, with the phases
+and their gates, is in the project's plan document.
 
 | Where | What |
 |---|---|
@@ -23,7 +25,9 @@ the phases and their gates, is in the project's plan document.
 | `GNN/speed.py`, `GNN/tune_sampling.py` | phase 4: the GNN's time against a generation's; tau and eps on the validation logs |
 | `GNN/versions/` | phase 4: GNN versions (hyperparameters + chooser columns) for the convergence and benchmark tests |
 | `GNN/compare_models.py` | phase 3: trained GNNs over several training seeds (mean, spread, tree-by-tree difference) |
-| `tests/final/run_final_gnn.py` | the final tuning with the GNN (tau and eps included) and the comparison with the old hyperparameters |
+| `GNN/models/v1_tree/` | GNN v1: `model.pt` (PyTorch), `weights.npz` (what GTM loads), `config.json`, training history |
+| `GNN/results/` | the results of GNN v1 (phases 5 and 6, the GTM paper's GTM with and without it) |
+| `tests/original_gtm/`, `tests/final/run_final_original.py` | the GTM paper's published GTM, with and without the GNN |
 
 ## Event logs
 
@@ -92,6 +96,12 @@ python GNN/train.py --train v1 --val v1_val --name v1_tree --tree-only   # ablat
 python GNN/eval_offline.py --models v1 v1_tree --train v1 --val v1_val
 ```
 
+Both passed the offline gate (on the populations' best trees the top-scored action improves the tree about 7 times as
+often as a random one) and were about equally good over three training seeds each (`GNN/models/compare_seeds.md`: the
+activity nodes added nothing measurable). Inside GTM the full model was no better and slower (phase 4), so the
+tree-only `v1_tree` became GNN v1. Only `v1_tree` is kept in the repository; `v1` and the seed repeats are in the git
+history before the tag `gnn-v1`. The training data (`GNN/data/`) is not in git; `GNN/record.py` makes it again.
+
 - **Input graph.** The tree's nodes (kind, depth, children, position, size, and how an operator's children behave in
   L_f: together, in order, one at a time, repeated) and one node per activity of L_f (how often it occurs, starts,
   ends, repeats, its predecessors and successors), linked parent-child, sibling-sibling, leaf-activity and
@@ -113,8 +123,8 @@ python GNN/eval_offline.py --models v1 v1_tree --train v1 --val v1_val
 ## Inside GTM (phase 4)
 
 ```bash
-python GNN/export.py --models v1 v1_tree --check v1_val        # model.pt -> weights.npz (checked against PyTorch)
-python GNN/speed.py --models v1 v1_tree --tag ucloud           # the GNN's time per generation, every log
+python GNN/export.py --models v1_tree --check v1_val           # model.pt -> weights.npz (checked against PyTorch)
+python GNN/speed.py --models v1_tree --tag ucloud              # the GNN's time per generation, every log
 python GNN/tune_sampling.py --model v1_tree --val v1_val       # tau and eps, offline
 python GTM.py --log_path LOG.xes --output_path model.pnml --gnn GNN/models/v1_tree/weights.npz --gnn_tau 0.1 --gnn_eps 0.1
 ```
@@ -129,50 +139,45 @@ python GTM.py --log_path LOG.xes --output_path model.pnml --gnn GNN/models/v1_tr
   pre-order, and the forward pass stacks a layer's weights and uses gathers for the tree's one-to-one relations.
 - **Versions** in `GNN/versions/` run with the test scripts; `tests/convergence/run_convergence.py --log-set
   validation` compares them with the baseline on the validation logs, with `convergence_checkpoints.md` (objective at
-  fixed generations and seconds) and `gnn_summary.md` (the GNN's share of the run time).
+  fixed generations and seconds) and `gnn_summary.md` (the GNN's share of the run time). Phase 4 chose GNN v1's
+  settings this way, before any benchmark run: temperature 0.1 beat 0.3 and 1, and the full model and the
+  `best_parent` scope were worse (those versions and runs are in the git history before the tag `gnn-v1`).
 
-## The final tuning
+## Results of GNN v1
 
-GTM's hyperparameters were tuned for its random choice of mutations. The final tuning tunes them again with the GNN
-choosing, together with the chooser's temperature `gnn_tau` (0.01-1, log scale) and exploration share `gnn_eps`
-(0-0.5), with the baseline's procedure (`tests/smac/tune.py --space gnn`; model `v1_tree`, scope all). Its ranges for
-GTM's hyperparameters are the baseline's (restricted) ones with population 20-50, tournament share 0.2-1, mutation
-0.6-1 and crossover 0-0.5. GTM's random choice is tuned again the same way, in the same ranges, with the current code
-(`--space random`), so both sides of the comparison are tuned alike. Then the old hyperparameters with the GNN (`gnn_old`), the tuned GNN version (`gnn_bo`),
-the baseline and the retuned random choice (`random_bo`) run on the validation logs, the benchmark and the
-convergence test:
+All on the 10 benchmark logs with 22 seeds, compared pair by pair (same log and seed) with Wilcoxon tests, against
+the baseline (`tests/smac/results_lv_restricted`), both in the same job.
 
-```bash
-python tests/final/run_final_gnn.py --memory-gb 280 --memory-share 1.0     # --gnn-only: without random_bo
-```
-
-Results: `tests/smac/results_tune_gnn/summary.md`, `tests/smac/results_tune_random/summary.md` and
-`GNN/results/final_validation`, `final_benchmark`, `final_convergence` (paired tests: every version against
-gnn_old, gnn_bo against the baseline and random_bo, random_bo against the baseline).
-
-The first final tuning (3 Dec 2026) chose worse settings than the old ones, for the GNN and for GTM's random choice
-alike: with one seed per trial the noise is as large as the differences between settings, and SMAC kept an
-incumbent with one lucky seed. The second tuning compares settings by rank on the same seeds and gives only the best
-more seeds (successive halving over 1, 3 and 9 seeds), proposes settings with a random forest fitted on all runs,
-checks a shortlist of 10 with 11 new seeds, and chooses among the three best on the validation logs; temperature
-and exploration share stay at 0.1 (no measurable effect in the first tuning):
+**Phase 5: benchmark and convergence test** (`GNN/results/phase5_benchmark`, `phase5_convergence`). GTM converges
+about twice as fast with the GNN: +5.55 objective points after 10 generations and +2.71 after 10 s; a run reaches 95 %
+of its own improvement in 6.8 s instead of 12.2 s. At 60 s both reach the same objective (+0.00, p 0.60), and on the
+benchmark F1 is the same (+0.002, p 0.59) while the stagnation stop ends the GNN's runs 22 % sooner.
 
 ```bash
-python tests/final/run_final_halving.py --memory-gb 280 --memory-share 1.0
+python tests/validation/run_validation.py --log-set benchmark --seeds 22 --skip-rules --out-dir GNN/results/phase5_benchmark \
+    --versions baseline=tests/smac/results_lv_restricted gnn_tree_t01=GNN/versions/gnn_tree_t01
+python tests/convergence/run_convergence.py --seeds 22 --out-dir GNN/results/phase5_convergence \
+    --versions baseline=tests/smac/results_lv_restricted gnn_tree_t01=GNN/versions/gnn_tree_t01
 ```
 
-Results: `tests/smac/results_halving_gnn_fixed/summary.md` (with the choice), `GNN/results/bo2_validation`,
-`bo2_benchmark` and `bo2_convergence` (gnn_bo, gnn_old and the baseline without the GNN).
+**Phase 6: what the GNN's scores add** (`GNN/results/phase6_control`; command in `GNN/versions/README.md`). Two
+control choosers use the GNN chooser's machinery with fixed probabilities. Time to 95 %: GNN 8.5 s, uniform control
+13.2 s, GTM's type prior 14.8 s, baseline 14.9 s: about 60 % of the speed-up is the GNN's scores, about 30 % the
+uniform prior, and the machinery alone adds nothing measurable.
 
-## The GTM paper's GTM with the GNN
+**Retuning with the GNN failed.** GTM's hyperparameters were tuned for random mutations, so they were tuned again with
+the GNN choosing (SMAC on a wider space with temperature and exploration share, then successive halving over seeds).
+Both chose settings worse than the old ones (benchmark F1 -0.010; validation F1 0.90 against 0.98), because one seed
+per setting is as noisy as the differences between settings. GNN v1 therefore keeps the baseline's hyperparameters.
+The tuning code and results are in the git history before the tag `gnn-v1` (`tests/smac/tune_halving.py`,
+`tests/final/run_final_gnn.py`, `run_final_halving.py`).
 
-The second tuning failed as well (its three candidates averaged F1 0.90 on the validation logs against 0.98 for
-the old hyperparameters), so our GTM keeps the old hyperparameters (`gnn_tree_t01`). The GNN is also tried in the GTM
-paper's published code (`tests/original_gtm`): the paper's GTM, the same with the GNN, ours and ours with the GNN on
-the benchmark and the convergence test:
+**The GTM paper's GTM with the GNN** (`GNN/results/original_vs_ours_benchmark`, `original_vs_ours_convergence`). The
+GTM paper's published code (`tests/original_gtm`), with its own hyperparameters, with and without GNN v1 (unchanged),
+next to ours with and without it. Mean benchmark F1: paper's GTM 0.896, with the GNN 0.970; ours 0.974, with the GNN
+0.970. The paper's GTM has not converged by 60 s on the large logs (its filter keeps far more variants), so there the
+GNN's speed turns into better models; in ours both versions reach the same plateau.
 
 ```bash
 python tests/final/run_final_original.py --memory-gb 280 --memory-share 1.0
 ```
-
-Results: `GNN/results/original_vs_ours_benchmark` and `GNN/results/original_vs_ours_convergence`.

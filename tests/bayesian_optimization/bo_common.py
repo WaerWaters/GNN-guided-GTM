@@ -1,5 +1,5 @@
-"""Shared code of the test scripts (tests/smac, tests/validation, tests/convergence) and of the figures of the old
-Optuna studies (plot_bo.py; their search space SPACE with rates).
+"""Shared code of the test scripts (tests/smac, tests/validation, tests/convergence). (The folder's name is from the
+first tuning studies, which used Optuna; their scripts and results are in the git history before the tag gnn-v1.)
 
 One GTM run (run_one) = our version of GTM (src/) with one setting of the hyperparameters (counts, as in
 best_parameters.csv) on one event log. Its score is GTM's objective (0-100) of the returned tree on the FULL event
@@ -19,10 +19,9 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-# the BO's logs: the three of the GTM paper's hyperparameter search, plus BPIC14_f (BPI Challenge 2014 incident
-# activity log as filtered by Augusto et al. 2019; 41,353 cases with a long tail of 14,948 variants, so the cap of
-# the variant filtering matters). None of them is a benchmark log. A study uses all four by default, or the ones given
-# with the old run_bo.py --logs (e.g. only the paper's three); the choice is kept in the study's settings.json.
+# tuning logs: the three of the GTM paper's hyperparameter search, plus BPIC14_f (BPI Challenge 2014 incident
+# activity log as filtered by Augusto et al. 2019; 41,353 cases with a long tail of 14,948 variants). None of them is
+# a benchmark log. tests/smac adds BPIC15_3f (smac_common.TUNING_LOGS); a study's logs are in its settings.json.
 ALL_LOGS = {
     "2013-cp": "BPI_Challenge_2013_closed_problems.xes",
     "2012": "BPI_Challenge_2012.xes",
@@ -30,16 +29,6 @@ ALL_LOGS = {
     "BPIC14_f": "BPIC14_f.xes",
 }
 PAPER_LOGS = ("2013-cp", "2012", "Sepsis")
-LOGS = dict(ALL_LOGS)  # the logs of the current study (set_logs)
-
-
-def set_logs(names):
-    """Use only these of ALL_LOGS (changes LOGS in place, in ALL_LOGS's order)."""
-    unknown = [n for n in names if n not in ALL_LOGS]
-    if unknown:
-        raise ValueError(f"unknown BO logs {unknown}; choose from {list(ALL_LOGS)}")
-    LOGS.clear()
-    LOGS.update({n: f for n, f in ALL_LOGS.items() if n in names})
 
 
 def logs_of(out_dir, default=None):
@@ -54,35 +43,7 @@ def logs_of(out_dir, default=None):
     return list(default) if default else list(ALL_LOGS)
 
 
-def use_space_of(out_dir):
-    """Use the search space the study in out_dir was run with (its settings.json), e.g. for its figures."""
-    import json
-    path = os.path.join(out_dir, "settings.json")
-    if os.path.exists(path):
-        with open(path) as fh:
-            space = json.load(fh).get("space") or {}
-        for name, (lo, hi, kind) in space.items():
-            if name in SPACE:
-                SPACE[name] = (lo, hi, kind)
-
-
 OBJECTIVE = {"simplicity": 10, "refined_simplicity": 10, "ftr_fitness": 50, "ftr_precision": 30}  # = src/utils.py
-
-# search space: name -> (low, high, kind); kinds ending in "_log" are searched on a log scale
-SPACE = {
-    "population_size": (20, 60, "int"),
-    "elite_rate": (0.0, 1.0, "float"),
-    "random_creation_rate": (0.0, 1.0, "float"),
-    "tournament_rate": (0.0, 1.0, "float"),
-    "tournament_size": (0.10, 0.30, "float"),
-    "log_filtering": (0.0, 0.10, "float"),          # initial sampling rate of the GTM paper
-    "tournament_mutation_rate": (0.01, 1.00, "float"),  # mutation probability (as in A_ext's study)
-    "crossover_probability": (0.00, 1.00, "float"),
-    "coverage": (0.00, 1.00, "float"),               # variant filtering: share of cases to cover
-    "min_support": (0.0, 0.010, "float"),            # variant filtering: least share of cases per variant (the cap)
-    "floor": (0.0, 0.20, "float"),                   # variant filtering: the activity floor
-}
-PARAMS = list(SPACE)
 
 
 def limit_threads():
@@ -145,14 +106,6 @@ def physical_cores():
         return usable, usable
     cores = max(1, usable // _threads_per_core())
     return cores, usable
-
-
-def normalized_rates(p):
-    """Elite, random creation and tournament rates scaled to sum to 1 (as in the GTM paper)."""
-    total = p["elite_rate"] + p["random_creation_rate"] + p["tournament_rate"]
-    if total <= 0:
-        return 1 / 3, 1 / 3, 1 / 3
-    return p["elite_rate"] / total, p["random_creation_rate"] / total, p["tournament_rate"] / total
 
 
 # ----------------------------------------------------------------------------------------------- worker side

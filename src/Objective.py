@@ -1,11 +1,10 @@
-from src.ProcessTree import ProcessTree, Operator
+from src.ProcessTree import ProcessTree
 from src.EventLog import EventLog
 from src.SupressPrints import SuppressPrints
 from src.Population import Population
 from src.PetriNet import PetriNet
 import FastTokenBasedReplay
 import time
-from typing import Union
 from pm4py.algo.evaluation.replay_fitness.variants.token_replay import apply as replay_fitness
 from pm4py.algo.evaluation.precision.variants.etconformance_token import apply as precision
 from pm4py.algo.evaluation.generalization.variants.token_based import apply as generalization

@@ -1,7 +1,6 @@
 from src.PetriNet import PetriNet
 from src.EventLog import EventLog
 import os
-from multiprocessing import Pool
 
 
 class FileLoader:

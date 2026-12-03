@@ -1,0 +1,4 @@
+{
+ "label": "baseline hyperparameters + control chooser (uniform, no GNN)",
+ "note": "phase 6 control: the GNN chooser's sampling with every allowed action equally likely"
+}

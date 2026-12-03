@@ -10,6 +10,8 @@ Writes GNN/models/compare_<tag>.md and .json.
 
 Usage (from the repository root):
     python GNN/compare_models.py --models v1 v1_s1 v1_s2 v1_tree v1_tree_s1 v1_tree_s2 --val v1_val --tag seeds
+(the phase 3 comparison, GNN/models/compare_seeds.md; of its models only v1_tree is kept, the others are in the git
+history before the tag gnn-v1)
 """
 import argparse
 import json

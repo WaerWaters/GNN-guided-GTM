@@ -1,7 +1,9 @@
 # 🧬 GNN-guided GTM
 
 Our version of the **Genetic Tree Miner (GTM)**, a genetic algorithm that discovers a process tree (and its Petri
-net) from an event log. It is the baseline of a master thesis on guiding GTM's mutations with a graph neural network.
+net) from an event log, and **GNN v1**, a graph neural network that chooses GTM's mutations instead of picking them
+at random. Both are part of a master thesis on guiding GTM's mutations with a graph neural network; this state of
+the repository is the checkpoint `gnn-v1` (see [Checkpoints](#-checkpoints)).
 
 The code builds on the original GTM of Axelsen, Kowalski, Nygård and Srba,
 [*GTM: An Enhanced Genetic Algorithm for Process Discovery*](https://github.com/jaxels20/genetic-tree-miner)
@@ -26,7 +28,7 @@ The code builds on the original GTM of Axelsen, Kowalski, Nygård and Srba,
 ## 📂 Project structure
 
 ```
-├── GTM.py                    # command line entry point
+├── GTM.py                    # command line entry point (--gnn: the GNN chooses the mutations)
 ├── best_parameters.csv       # the hyperparameters GTM.py uses
 ├── requirements.txt
 ├── src/                      # the algorithm
@@ -35,10 +37,10 @@ The code builds on the original GTM of Axelsen, Kowalski, Nygård and Srba,
 │   ├── Mutator.py            # one generation: elite and random trees, tournaments, crossover, mutations
 │   ├── RandomTreeGenerator.py, Objective.py, ProcessTree.py, PetriNet.py, EventLog.py, ...
 │   ├── FastTokenBasedReplay/     # C++ token-based replay (fitness and precision), installed with pip
-│   └── gnn/                  # mutations as actions, mutation choosers, the mutation recorder
-├── tests/                    # tuning, validation, benchmark and convergence scripts, and their results
-└── GNN/                      # the GNN: training logs and training data (see GNN/README.md)
-    └── GNN_training/event_logs/  # event logs (not in git; see Datasets)
+│   └── gnn/                  # GNN-guided mutations: actions, input graph, NumPy forward pass, choosers, recorder
+├── GNN/                      # the GNN: training pipeline, GNN v1 (models/v1_tree), versions, results (GNN/README.md)
+│   └── GNN_training/event_logs/  # event logs (not in git; see Datasets)
+└── tests/                    # tuning, benchmark and convergence scripts, the GTM paper's code, unit tests
 ```
 
 ## 🔧 Installation
@@ -76,6 +78,32 @@ python GTM.py --log_path path/to/log.xes --output_path model.pdf
 A run stops after `--time_limit` seconds (default 60) or after `--stagnation_limit` generations without improvement
 (default 50), whichever comes first. `--parameters other.csv` uses another hyperparameter file.
 
+With GNN v1 choosing the mutations (NumPy only, no PyTorch needed; temperature and exploration share default to
+GNN v1's 0.1 and 0.1):
+
+```bash
+python GTM.py --log_path path/to/log.xes --output_path model.pnml --gnn GNN/models/v1_tree/weights.npz
+```
+
+## 🧠 GNN v1
+
+GTM picks every mutation (its type and place) at random. GNN v1 reads the tree that is about to be mutated together
+with the filtered log, scores every allowed mutation, and GTM samples one from those scores
+(p(a) = 0.9 softmax(s(a) / 0.1) + 0.1 / |A|). It was trained on recorded GTM runs on training logs only (none of
+them a validation or benchmark log). Results on the 10 benchmark logs, 22 seeds each, paired by log and seed:
+
+- **Our GTM converges about twice as fast with the GNN, to the same quality.** A run reaches 95 % of its own
+  improvement in 6.8 s instead of 12.2 s (+5.6 objective points after 10 generations), but at 60 s both end at the
+  same objective (difference 0.00, p 0.60; benchmark F1 +0.002, p 0.59), and with the stagnation stop the runs end
+  22 % sooner (`GNN/results/phase5_*`). About 60 % of the speed-up comes from the GNN's scores themselves
+  (`GNN/results/phase6_control`).
+- **In the GTM paper's own GTM**, which has not converged by 60 s on the large logs, the same model raises the mean
+  benchmark F1 from 0.896 to 0.970 (`GNN/results/original_vs_ours_*`).
+- Retuning GTM's hyperparameters with the GNN failed twice, so GNN v1 runs with the baseline's hyperparameters
+  (`GNN/versions/gnn_tree_t01`).
+
+Details: [GNN/README.md](GNN/README.md).
+
 ## ⚙️ Hyperparameters
 
 `best_parameters.csv` holds the hyperparameters `GTM.py` uses. They were tuned with SMAC3 (`tests/smac/tune.py
@@ -83,7 +111,7 @@ A run stops after `--time_limit` seconds (default 60) or after `--stagnation_lim
 logs (2013-cp, 2012, Sepsis, BPIC14_f, BPIC15_3f; none of them a benchmark log), 60 s runs, racing up to 6 seeds,
 then the best settings checked with 11 new seeds. Of three studies (the full search space, this restricted one and
 another restricted one) this setting was best on the validation logs and in the convergence test and tied on the
-benchmark (`tests/final/results_*_lv`, `tests/convergence/results_convergence_lv`).
+benchmark (those studies and comparisons are in the git history before the tag `gnn-v1`).
 
 The tuning ran with an earlier first population (samples of the variants of the whole log, repeats replaced by
 mutations). With this setting, four first populations were then compared (`tests/final/results_benchmark_first_population`,
@@ -115,8 +143,19 @@ filtered log).
 
 ## 🧪 Tests
 
-See [tests/README.md](tests/README.md): the tuning, validation, benchmark and convergence scripts, the event-log
-statistics, unit tests, and the results of the experiments that led to this version.
+See [tests/README.md](tests/README.md): the tuning, validation, benchmark and convergence scripts, the GTM paper's
+published code, the event-log statistics and the unit tests (`python -m pytest tests`).
+
+## 🏷️ Checkpoints
+
+| Tag / commit | State |
+|---|---|
+| `gnn-v1` | This state: the baseline GTM and GNN v1, with the results they rest on; earlier experiments removed from the tree |
+| `gnn-v1~1` | The same work before the cleanup: every experiment as it was run (phase 4 versions, both failed tunings with the GNN, the seed repeats of the models, all earlier result folders) |
+| `84d15d2` | The final baseline GTM, before the GNN |
+| `b7ef616` | The previous baseline (A_ext) |
+
+`git checkout gnn-v1~1 -- <path>` brings back a removed file or folder.
 
 ## 📊 Datasets
 

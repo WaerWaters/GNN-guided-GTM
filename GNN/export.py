@@ -4,7 +4,7 @@ model's configuration (hidden size, layers, activity nodes or not, feature lists
 the given dataset's samples before it is written.
 
 Usage (from the repository root):
-    python GNN/export.py --models v1 v1_tree
+    python GNN/export.py --models v1_tree --check v1_val     # GNN v1 (GNN/models/v1_tree)
 """
 import argparse
 import json
@@ -61,7 +61,7 @@ def check(model, path, datasets, n=64):
 
 def main():
     ap = argparse.ArgumentParser(description="Trained GNNs as NumPy weight files for GTM.")
-    ap.add_argument("--models", nargs="+", default=["v1"])
+    ap.add_argument("--models", nargs="+", default=["v1_tree"])
     ap.add_argument("--check", nargs="*", default=[], help="datasets to compare PyTorch and NumPy on")
     args = ap.parse_args()
     for name in args.models:

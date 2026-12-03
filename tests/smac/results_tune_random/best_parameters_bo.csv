@@ -1,2 +1,0 @@
-population_size,elite_count,random_count,tournament_size,tournament_mutation_rate,crossover_probability,log_filtering,coverage,min_support,activity_floor
-43,16,3,25,0.7505,0.2619,0.02241,0.7819,0.008777,0.0955

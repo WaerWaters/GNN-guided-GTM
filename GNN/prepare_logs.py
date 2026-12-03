@@ -50,12 +50,12 @@ def xes_traces(path):
     """(case name, activities) per trace of a (gzipped) XES file, streamed."""
     opener = gzip.open if path.endswith(".gz") else open
     with opener(path, "rb") as fh:
-        case, acts, in_event, depth = "", [], False, 0
+        case, acts, in_event = "", [], False
         for event, elem in ET.iterparse(fh, events=("start", "end")):
             tag = elem.tag.rsplit("}", 1)[-1]
             if event == "start":
                 if tag == "trace":
-                    case, acts, depth = "", [], 0
+                    case, acts = "", []
                 elif tag == "event":
                     in_event, name = True, ""
                 continue

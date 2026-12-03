@@ -1,0 +1,4 @@
+{
+ "label": "baseline hyperparameters + GNN v1 (v1_tree, tau 0.1, eps 0.1)",
+ "note": "GNN v1: GTM's hyperparameters of best_parameters.csv (tests/smac/results_lv_restricted), mutations chosen by the GNN GNN/models/v1_tree"
+}

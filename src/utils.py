@@ -75,7 +75,7 @@ def chooser_from_row(row: dict):
     def number(key, default):   # an empty column gives the default; 0 stays 0 (eps 0 = no uniform share)
         v = row.get(key)
         return default if v is None or (isinstance(v, str) and not v.strip()) else float(v)
-    return GNNChooser(path, tau=number("gnn_tau", 0.25), eps=number("gnn_eps", 0.2),
+    return GNNChooser(path, tau=number("gnn_tau", 0.1), eps=number("gnn_eps", 0.1),
                       scope=(row.get("gnn_scope") or "all").strip())
 
 

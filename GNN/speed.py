@@ -12,7 +12,7 @@ context (once per run) is timed apart. Every timing is the median of --repeats r
 Writes GNN/models/speed_<tag>.csv (one row per log) and speed_<tag>.md.
 
 Usage (from the repository root; the models must be exported with GNN/export.py):
-    python GNN/speed.py --models v1 v1_tree --tag ucloud
+    python GNN/speed.py --models v1_tree --tag ucloud
 """
 import argparse
 import csv
@@ -149,7 +149,7 @@ def measure(task):
 
 def main():
     ap = argparse.ArgumentParser(description="The GNN's time inside GTM against a generation's time.")
-    ap.add_argument("--models", nargs="+", default=["v1", "v1_tree"])
+    ap.add_argument("--models", nargs="+", default=["v1_tree"])
     ap.add_argument("--logs", nargs="*", default=None, help="logs (default: tuning, validation and benchmark logs)")
     ap.add_argument("--time-limit", type=float, default=60)
     ap.add_argument("--generations", type=int, default=10, help="generations timed per log")

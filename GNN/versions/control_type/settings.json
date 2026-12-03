@@ -1,0 +1,4 @@
+{
+ "label": "baseline hyperparameters + control chooser (GTM's type prior, no GNN)",
+ "note": "phase 6 control: the GNN chooser's sampling with GTM's random type-then-action probabilities"
+}
