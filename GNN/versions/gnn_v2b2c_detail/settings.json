@@ -1,0 +1,4 @@
+{
+ "label": "baseline hyperparameters + GNN v2b2 with only the detail model judged on L",
+ "note": "ablation of GNN v2b2c: the action model of GNN v2b2 (v1d_tree), the detail model judged on L (v2b2c) Made by GNN/run_v2b2c.py."
+}

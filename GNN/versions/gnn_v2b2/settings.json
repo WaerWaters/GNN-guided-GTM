@@ -1,0 +1,4 @@
+{
+ "label": "baseline hyperparameters + GNN v2b2 (action model v1d_tree, details by v2b2)",
+ "note": "GNN v2b2 (called gnn_v2b2_head in GNN/results/v2b2_convergence and v2b2_validation): the action model v1d_tree (v1_tree's recipe on GNN v1's data with every move and removal relabelled with v2b2's details: GNN/relabel_details.py) chooses the mutation, the detail model v2b2 the details of moves and removals; no share. Made by GNN/run_v2b2.py."
+}

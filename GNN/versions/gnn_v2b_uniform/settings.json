@@ -1,0 +1,4 @@
+{
+ "label": "baseline hyperparameters + GNN v1's actions, details uniformly random (control)",
+ "note": "the control for GNN v2b: GNN v1 fast chooses the mutation; a move's or a removal's detail is drawn uniformly from the same candidates the detail model chooses from (src/gnn/details.py), so gnn_v2b against this = what the detail model adds, this against gnn_v1_fast = what the larger set of details adds"
+}

@@ -172,6 +172,79 @@ class GraphTests(unittest.TestCase):
         self.assertLess(float(par.x[0, strictly]), 1.0)
 
 
+class FastPathTests(unittest.TestCase):
+    """The compiled kernels (src/gnn/fast.py) against the NumPy reference: the same tree features and allowed actions,
+    scores within float32 rounding, the same draws."""
+
+    def setUp(self):
+        from src.gnn import fast
+        if not fast.AVAILABLE:
+            self.skipTest("Numba is not installed (the NumPy reference runs instead)")
+        random.seed(3)
+        self.variants = [[random.randrange(len(ACTIVITIES)) for _ in range(random.randint(2, 12))] for _ in range(40)]
+        self.ctx = LogContext(self.variants)
+        self.index = {a: i for i, a in enumerate(ACTIVITIES)}
+
+    def _both(self, fn):
+        import src.gnn.chooser as C
+        import src.gnn.graph as G
+        import src.gnn.infer as I
+        flags = (G.USE_FAST, I.USE_FAST, C.USE_FAST)
+        try:
+            out = []
+            for on in (False, True):
+                G.USE_FAST = I.USE_FAST = C.USE_FAST = on
+                out.append(fn())
+            return out
+        finally:
+            G.USE_FAST, I.USE_FAST, C.USE_FAST = flags
+
+    def test_same_features_and_actions(self):
+        from src.gnn.chooser import GNNChooser
+        for tree in random_trees(60, seed=12):
+            value = tree_to_value(tree, self.index)
+            ref, got = self._both(lambda: build_graph(value, self.ctx, 75.0, True))
+            np.testing.assert_array_equal(ref.x, got.x)
+            for f in ("parent", "next_sibling", "activity", "kind", "non_tau", "n_children", "glob"):
+                np.testing.assert_array_equal(getattr(ref, f), getattr(got, f))
+            z = np.zeros((ref.n, N_SLOTS), np.float32)
+            a, b = self._both(lambda: GNNChooser._actions(ref, z))
+            np.testing.assert_array_equal(a[0], b[0])
+            np.testing.assert_array_equal(a[1], b[1])
+        # no variants, and an activity the log does not have
+        empty = LogContext([])
+        ref, got = self._both(lambda: build_graph(["SEQ", 0, ["XOR", 1, None]], empty, None, False))
+        np.testing.assert_array_equal(ref.x, got.x)
+
+    def test_same_scores(self):
+        import os
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "GNN", "models", "v1_tree",
+                            "weights.npz")
+        model = GNNModel.load(path)
+        graphs = [build_graph(tree_to_value(t, self.index), self.ctx, 70.0, i % 2 == 0)
+                  for i, t in enumerate(random_trees(15, seed=13))]
+        ref, got = self._both(lambda: model.score(graphs, self.ctx))
+        for r, g in zip(ref, got):
+            self.assertEqual(r.shape, g.shape)
+            self.assertLess(float(np.abs(r - g).max()), 1e-4)
+
+    def test_same_draws(self):
+        from src.gnn.chooser import GNNChooser
+        rng = np.random.default_rng(1)
+        for tau, eps in ((0.1, 0.1), (0.001, 0.0)):
+            chooser = GNNChooser("unused", tau=tau, eps=eps)
+            for t in range(30):
+                n = int(rng.integers(1, 80))
+                entry = (np.arange(n), rng.integers(0, N_SLOTS, n), rng.normal(0, 3, n).astype(np.float32))
+                full = chooser._with_probabilities(entry)
+                for k in range(n + 2):   # the cached probabilities and the ones made on the spot give the same draw
+                    random.seed(k)
+                    a = chooser._sample(entry, None)
+                    random.seed(k)
+                    b = chooser._sample(full, None)
+                    self.assertEqual(a, b)
+
+
 class ChooserTests(unittest.TestCase):
     """GTM with the GNN chooser (an untrained model: only that the run works, not that it is good)."""
 
@@ -290,6 +363,178 @@ class ChooserTests(unittest.TestCase):
         self.assertEqual(S.param_cols(fixed, list(p))[-5:], S.CHOOSER_COLS)
         self.assertEqual(S.param_cols({}, list(S.SPACE)), S.PARAM_COLS)
         self.assertNotIn("chooser", S.as_best_parameters({k: v for k, v in p.items() if not k.startswith("gnn")}))
+
+
+class DetailTests(unittest.TestCase):
+    """GNN v2b: the details of moves and removals (src/gnn/details.py), the detail model's NumPy forward pass against
+    PyTorch's, and GTM runs that choose details."""
+
+    def setUp(self):
+        rng = random.Random(5)
+        self.variants = [[rng.randrange(len(ACTIVITIES)) for _ in range(rng.randint(2, 12))] for _ in range(40)]
+        self.variants.append(list(range(len(ACTIVITIES))))
+        self.ctx = LogContext(self.variants)
+        self.index = {a: i for i, a in enumerate(ACTIVITIES)}
+        random.seed(9)
+        self.trees = random_trees(40, seed=9)
+        for t in self.trees:   # loops, taus and moves, so every kind of operator occurs
+            for _ in range(random.randint(0, 6)):
+                a = random.choice(actions.allowed_actions(t))
+                actions.apply(t, a.kind, t.get_all_nodes()[a.node], a.operator, ACTIVITIES)
+
+    def _sources(self, tree):
+        return [(a.node, a.kind) for a in actions.allowed_actions(tree)
+                if a.kind in ("leaf_addition", "subtree_removal")]
+
+    def test_every_detail_gives_a_valid_tree(self):
+        """Every candidate gives a strictly valid tree with all activities, and the candidates give the same models
+        as GNN/headroom.py's full moves and removals (which also try the equivalent places). A few candidates can
+        still give the tree back: a move into a nested operator of the same kind (SEQ(a, SEQ(b, c)) = SEQ(a, b, c))."""
+        import os
+        import sys
+        from src.gnn import details
+        from src.gnn.graph import structure_graph
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "GNN"))
+        import headroom
+        for tree in self.trees:
+            g = structure_graph(tree_to_value(tree, self.index))
+            original = canonical(tree)
+            full = headroom.full_candidates(tree, random.Random(0))
+            for node, kind in self._sources(tree):
+                removal = kind == "subtree_removal"
+                target, position, shape = details.candidates(g, node, removal)
+                children = set()
+                for t, p, sh in zip(target, position, shape):
+                    copy = deep_copy_tree(tree)
+                    child = actions.apply(copy, kind, copy.get_all_nodes()[node], None, ACTIVITIES,
+                                          detail=(int(t), int(p), int(sh)))
+                    self.assertTrue(child.is_strictly_valid(ACTIVITIES))
+                    children.add(canonical(child))
+                name = "removal" if removal else "move"
+                theirs = {canonical(headroom.apply_full(tree, c)) for c in full if c[0] == name and c[1] == node}
+                self.assertEqual(children - {original}, theirs - {original})
+
+    def test_features(self):
+        from src.gnn import details
+        for tree in self.trees[:15]:
+            g = build_graph(tree_to_value(tree, self.index), self.ctx, 80.0, False)
+            for node, kind in self._sources(tree):
+                removal = kind == "subtree_removal"
+                target, position, shape = details.candidates(g, node, removal)
+                f, left, right = details.features(g, self.ctx, node, removal, target, position, shape)
+                self.assertEqual(f.shape, (len(target), details.N_DETAIL_FEATURES))
+                self.assertTrue(np.all(np.isfinite(f)))
+                self.assertTrue(np.all(f[:, 1:6].sum(1) == 1) and np.all(f[:, 6:10].sum(1) == 1))
+                for c in range(len(target)):
+                    for nb in (left[c], right[c]):     # a neighbour is a child of the target, never the source
+                        if nb >= 0:
+                            self.assertEqual(g.parent[nb], target[c])
+                            self.assertNotEqual(nb, node)
+
+    def test_numpy_detail_model_matches_pytorch(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("PyTorch is not installed (only needed for training)")
+        import os
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "GNN"))
+        from model import DetailGNN, to_torch
+        import src.gnn.infer as I
+        from src.gnn import details
+        torch.manual_seed(0)
+        model = DetailGNN(hidden=16, layers=3).eval()
+        numpy_model = I.DetailModel({k: v.detach().numpy() for k, v in model.state_dict().items()},
+                                    {"model": model.config})
+        trees = self.trees[:8]
+        graphs = [build_graph(tree_to_value(t, self.index), self.ctx, 75.0, i % 2 == 1) for i, t in enumerate(trees)]
+        b = batch_graphs(graphs, self.ctx, use_activities=False)
+        offsets = np.r_[0, np.cumsum([g.n for g in graphs])]
+        cols = {k: [] for k in ("c_src", "c_tgt", "c_left", "c_right", "c_graph", "c_x")}
+        per_tree = []
+        for j, (tree, g) in enumerate(zip(trees, graphs)):
+            node, kind = self._sources(tree)[0]
+            removal = kind == "subtree_removal"
+            target, position, shape = details.candidates(g, node, removal)
+            f, left, right = details.features(g, self.ctx, node, removal, target, position, shape)
+            o = offsets[j]
+            cols["c_src"].append(np.full(len(target), node + o))
+            cols["c_tgt"].append(target + o)
+            cols["c_left"].append(np.where(left >= 0, left + o, -1))
+            cols["c_right"].append(np.where(right >= 0, right + o, -1))
+            cols["c_graph"].append(np.full(len(target), j))
+            cols["c_x"].append(f)
+            per_tree.append((node, target, left, right, f))
+        b.update({k: np.concatenate(v) for k, v in cols.items()})
+        with torch.no_grad():
+            z_t = model(to_torch(b)).numpy()
+        flags = I.USE_FAST
+        try:
+            for on in ((False, True) if flags else (False,)):
+                I.USE_FAST = on
+                ht, v = numpy_model.encode(graphs)
+                z_n = np.concatenate([numpy_model.score_candidates(ht[offsets[j]:offsets[j + 1]], v[j], *per_tree[j])
+                                      for j in range(len(graphs))])
+                self.assertLess(float(np.abs(z_t - z_n).max()), 1e-4)
+        finally:
+            I.USE_FAST = flags
+
+    def test_gtm_runs_with_details(self):
+        """GTM with GNN v1's choice and details: by an (untrained) detail model, uniformly random, and with a share of
+        the draws made moves or removals. Every population valid; every move and removal got its detail."""
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("PyTorch is not installed (needed here only to make the models)")
+        import json
+        import os
+        import sys
+        import tempfile
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "GNN"))
+        from model import GNN, DetailGNN
+        from src.EventLog import EventLog
+        from src.GeneticAlgorithm import GeneticAlgorithm
+        from src.SupressPrints import SuppressPrints
+        from src.gnn.chooser import GNNChooser
+        from src.utils import build_hyperparameters
+        torch.manual_seed(0)
+        with tempfile.TemporaryDirectory() as folder:
+            paths = {}
+            for name, m in (("v1", GNN(hidden=16, layers=2, use_activities=False)), ("detail", DetailGNN(16, 2))):
+                paths[name] = os.path.join(folder, f"{name}.npz")
+                np.savez(paths[name], __config__=np.array(json.dumps({"model": m.config})),
+                         **{k: v.detach().numpy() for k, v in m.state_dict().items()})
+            rng = random.Random(1)
+            log = EventLog.from_trace_list(["".join(rng.choice("abcdefg") for _ in range(rng.randint(3, 8)))
+                                            for _ in range(200)])
+            activities = sorted(log.unique_activities())
+            for detail, share in ((paths["detail"], 0.0), ("uniform", 0.0), (paths["detail"], 0.5)):
+                random.seed(1)
+                chooser = GNNChooser(paths["v1"], tau=0.3, eps=0.1, detail_model=detail, detail_share=share)
+                hp = build_hyperparameters(20, 4, 0, 10, 0.75, 0.6, 0.05, 0.98, 0.0, 0.05, chooser=chooser)
+                ga = GeneticAlgorithm()
+                with SuppressPrints():
+                    best = ga.run(eventlog=log, stagnation_limit=None, time_limit=3, **hp)
+                self.assertTrue(best.is_strictly_valid(activities))
+                for population in ga.monitor.populations[1:]:
+                    for tree in population.get_population():
+                        self.assertTrue(tree.is_strictly_valid(activities))
+                s = chooser.summary()
+                self.assertEqual(s["fallbacks"], 0)
+                moves = s["kinds"]["subtree_removal"] + s["kinds"]["leaf_addition"]
+                self.assertGreater(s["details"], 0)
+                self.assertEqual(s["details"] + s["detail_none"], moves)
+                if share:
+                    self.assertGreater(moves / sum(s["kinds"].values()), share * 0.8)
+
+    def test_detail_columns(self):
+        from src.utils import chooser_from_row
+        row = {"chooser": "gnn", "gnn_model": "GNN/models/v1_tree/weights.npz", "gnn_detail_model": "uniform",
+               "gnn_detail_tau": "0.2", "gnn_detail_eps": "1", "gnn_detail_share": "0.3"}
+        c = chooser_from_row(row)
+        self.assertEqual((c.detail_path, c.detail_tau, c.detail_eps, c.detail_share), ("uniform", 0.2, 1.0, 0.3))
+        c = chooser_from_row(dict(row, gnn_detail_model="", gnn_detail_share=""))
+        self.assertEqual((c.detail_path, c.detail_share), (None, 0.0))
 
 
 class DeepTreeTests(unittest.TestCase):

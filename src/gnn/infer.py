@@ -5,6 +5,8 @@ give the same scores).
     model = GNNModel.load("GNN/models/v1_tree/weights.npz")
     logits = model.score([build_graph(value, ctx, objective, crossover), ...], ctx)   # per tree: [n nodes, N_SLOTS]
 
+DetailModel (GNN v2b) runs the same encoder and scores the details of a move or a removal (src/gnn/details.py).
+
 Mean aggregation over incoming edges uses sorted segments (np.add.reduceat), prepared once per batch and reused by
 every layer; the activity edges' features enter linearly, so their mean is taken once per batch.
 """
@@ -13,7 +15,11 @@ from typing import Dict, List, Sequence
 
 import numpy as np
 
+from src.gnn import fast
 from src.gnn.graph import N_SLOTS, TreeGraph
+
+# the compiled forward pass of a tree-only model (src/gnn/fast.py) when Numba is there; False: forward_batch below
+USE_FAST = fast.AVAILABLE
 
 GAIN_SCALE = 5.0
 LN_EPS = 1e-5
@@ -110,6 +116,15 @@ class GNNModel:
         """b: a batch as GNN/dataset.batch or batch_graphs build it -> (improve logits, gains), [n tree nodes,
         N_SLOTS] each. Every tree node has at most one parent and one next sibling, so those relations are
         gathers; a parent's mean over its children and the activity edges are segment means."""
+        ht, v = self.encode_batch(b)
+        tg = b["t_graph"]
+        glob = b["glob"].astype(np.float32)
+        h = _relu(self._lin(np.concatenate([ht, v[tg], glob[tg]], 1), "head.0"))
+        out = self._lin(h, "head.2")
+        return out[:, :N_SLOTS], out[:, N_SLOTS:] * GAIN_SCALE
+
+    def encode_batch(self, b: dict):
+        """The encoder of forward_batch: (tree node embeddings [n, d], virtual nodes [graphs, d])."""
         d = self.hidden
         x = b["x"].astype(np.float32)
         glob = b["glob"].astype(np.float32)
@@ -156,19 +171,96 @@ class GNNModel:
             pooled_a = _segment_mean(ha, ag, n_graphs) if self.use_activities else np.zeros_like(v)
             v = v + _relu(self._lin(np.concatenate([v, _segment_mean(ht, tg, n_graphs), pooled_a], 1),
                                     p + "virtual"))
-        h = _relu(self._lin(np.concatenate([ht, v[tg], glob[tg]], 1), "head.0"))
-        out = self._lin(h, "head.2")
-        return out[:, :N_SLOTS], out[:, N_SLOTS:] * GAIN_SCALE
+        return ht, v
 
     # ------------------------------------------------------------------ trees of one run
     def score(self, graphs: Sequence[TreeGraph], ctx) -> List[np.ndarray]:
         """Improve logits [n nodes, N_SLOTS] of every tree (all of one log, ctx = its LogContext)."""
         if not graphs:
             return []
-        b = batch_graphs(graphs, ctx, self.use_activities)
-        logits, _ = self.forward_batch(b)
+        if USE_FAST and not self.use_activities:
+            logits = self._score_fast(graphs)
+        else:
+            b = batch_graphs(graphs, ctx, self.use_activities)
+            logits, _ = self.forward_batch(b)
         offsets = np.cumsum([0] + [g.n for g in graphs])
         return [logits[offsets[i]:offsets[i + 1]] for i in range(len(graphs))]
+
+    def _score_fast(self, graphs: Sequence[TreeGraph]) -> np.ndarray:
+        """The improve logits of a batch with the compiled forward pass (tree-only models)."""
+        if getattr(self, "_fast", None) is None:
+            self._fast = fast.TreeForward(self)
+        sizes = np.fromiter((g.n for g in graphs), dtype=np.int64, count=len(graphs))
+        offsets = np.repeat(np.r_[0, np.cumsum(sizes)[:-1]], sizes)
+        parent = np.concatenate([g.parent for g in graphs])
+        nxt = np.concatenate([g.next_sibling for g in graphs])
+        parent = np.where(parent >= 0, parent + offsets, -1)
+        nxt = np.where(nxt >= 0, nxt + offsets, -1)
+        x = np.ascontiguousarray(np.concatenate([g.x for g in graphs]), dtype=np.float32)
+        glob = np.ascontiguousarray(np.stack([g.glob for g in graphs]), dtype=np.float32)
+        tg = np.repeat(np.arange(len(graphs), dtype=np.int64), sizes)
+        return self._fast(x, glob, parent, nxt, tg, len(graphs), LN_EPS)
+
+
+class DetailModel(GNNModel):
+    """GNN v2b's detail model (GNN/model.DetailGNN) from its weights.npz: GNN's encoder, then a score for every
+    candidate (target, position, shape) of a move or a removal (src/gnn/details.py).
+
+        model = DetailModel.load("GNN/models/v2b/weights.npz")
+        ht, v = model.encode(graphs)                     # every tree once (a batch)
+        scores = model.score_candidates(ht_of_tree, v_of_tree, source, target, left, right, features)"""
+
+    def __init__(self, weights, config):
+        super().__init__(weights, config)
+        w = self.w
+        # the head's first layer, split by its inputs (z = h_s Ws + h_t Wt + h_l Wl + h_r Wr + v Wv + f Wf + b)
+        self.ws, self.wt = w["pair_s.weight"].T.copy(), w["pair_t.weight"].T.copy()
+        self.wl, self.wr = w["pair_l.weight"].T.copy(), w["pair_r.weight"].T.copy()
+        self.wv = w["pair_v.weight"].T.copy()
+        self.wf, self.bf = w["pair_f.weight"].T.copy(), w["pair_f.bias"]
+        self.wm, self.bm = w["pair_mid.weight"].T.copy(), w["pair_mid.bias"]
+        self.wo, self.bo = w["pair_out.weight"][0].copy(), float(w["pair_out.bias"][0])
+
+    def encode(self, graphs: Sequence[TreeGraph]):
+        """(ht, v) of a batch of trees: ht [all nodes, d] (the trees' nodes one after the other), v [trees, d]."""
+        if USE_FAST:
+            if getattr(self, "_fast", None) is None:
+                self._fast = fast.TreeForward(self)
+            sizes = np.fromiter((g.n for g in graphs), dtype=np.int64, count=len(graphs))
+            offsets = np.repeat(np.r_[0, np.cumsum(sizes)[:-1]], sizes)
+            parent = np.concatenate([g.parent for g in graphs])
+            nxt = np.concatenate([g.next_sibling for g in graphs])
+            parent = np.where(parent >= 0, parent + offsets, -1)
+            nxt = np.where(nxt >= 0, nxt + offsets, -1)
+            x = np.ascontiguousarray(np.concatenate([g.x for g in graphs]), dtype=np.float32)
+            glob = np.ascontiguousarray(np.stack([g.glob for g in graphs]), dtype=np.float32)
+            tg = np.repeat(np.arange(len(graphs), dtype=np.int64), sizes)
+            return self._fast.encode(x, glob, parent, nxt, tg, len(graphs), LN_EPS)
+        return self.encode_batch(batch_graphs(graphs, None, use_activities=False))
+
+    def score_candidates(self, ht: np.ndarray, v: np.ndarray, source: int, target, left, right,
+                         features) -> np.ndarray:
+        """The scores of one source's candidates; ht: [nodes of its tree, d], v: [d] (its tree's virtual node)."""
+        z = (ht[source] @ self.ws + v @ self.wv) + ht[target] @ self.wt + features @ self.wf + self.bf
+        has_l, has_r = left >= 0, right >= 0
+        if has_l.any():
+            z[has_l] += ht[left[has_l]] @ self.wl
+        if has_r.any():
+            z[has_r] += ht[right[has_r]] @ self.wr
+        h = _relu(_relu(z) @ self.wm + self.bm)
+        return h @ self.wo + self.bo
+
+    def forward_candidates(self, b: dict) -> np.ndarray:
+        """The scores of every candidate of a batch as GNN/dataset_details.batch builds it (for the export check)."""
+        ht, v = self.encode_batch(b)
+        out = np.zeros(len(b["c_src"]), dtype=np.float32)
+        for g in range(b["n_graphs"]):
+            lo, hi = b["c_off"][g], b["c_off"][g + 1]
+            if hi > lo:
+                left, right = b["c_left"][lo:hi], b["c_right"][lo:hi]
+                out[lo:hi] = self.score_candidates(ht, v[g], int(b["c_src"][lo]), b["c_tgt"][lo:hi], left, right,
+                                                   b["c_x"][lo:hi].astype(np.float32))
+        return out
 
 
 def batch_graphs(graphs: Sequence[TreeGraph], ctx, use_activities: bool = True) -> dict:

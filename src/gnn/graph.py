@@ -26,7 +26,11 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 
+from src.gnn import fast
 from src.gnn.log_context import LOG_FEATURES, LogContext
+
+# the compiled tree features (src/gnn/fast.py) when Numba is there; False: the NumPy code below (the reference)
+USE_FAST = fast.AVAILABLE
 
 KINDS = ["SEQ", "XOR", "AND", "O", "activity", "tau"]
 KIND_INDEX = {"SEQ": 0, "XOR": 1, "AND": 2, "O": 3, "OR": 2, "<>": 2}  # OR and <> do not occur in GTM's trees
@@ -97,6 +101,23 @@ def _range_reduce(ufunc, rows: np.ndarray, lo: np.ndarray, hi: np.ndarray, empty
     return out
 
 
+def _context_rows(ctx: LogContext):
+    """The log context's per-activity rows over the variants (first and last position, repeats), contiguous, for
+    fast.tree_features; made once per context."""
+    rows = getattr(ctx, "_fast_rows", None)
+    if rows is None:
+        rows = (np.ascontiguousarray(ctx.first.T, dtype=np.float64), np.ascontiguousarray(ctx.last.T, dtype=np.float64),
+                np.ascontiguousarray((ctx.counts.T >= 2).astype(np.uint8)))
+        ctx._fast_rows = rows
+    return rows
+
+
+def _global_features(ctx: LogContext, objective: Optional[float], crossover: bool, n: int) -> np.ndarray:
+    return np.concatenate([ctx.log_features,
+                           np.array([(objective or 0.0) / 100, float(bool(crossover)), np.log1p(n) / 6],
+                                    dtype=np.float32)]).astype(np.float32)
+
+
 def build_graph(value, ctx: LogContext, objective: Optional[float], crossover: bool) -> TreeGraph:
     """The input graph of one tree. value: the tree as src/gnn/serialize.py writes it, with activity ids as in ctx;
     objective: the tree's objective on L_f, or for a crossover child its best parent's (None if unknown)."""
@@ -107,6 +128,12 @@ def build_graph(value, ctx: LogContext, objective: Optional[float], crossover: b
     parent = np.asarray(parents_l, dtype=np.int64)
     act = np.asarray([local.get(a, -1) if a >= 0 else -1 for a in acts_l], dtype=np.int64)
     A = ctx.n_activities
+    if USE_FAST:
+        first_t, last_t, rep_t = _context_rows(ctx)
+        x, next_sibling, non_tau, n_children = fast.tree_features(
+            kind, parent, act, np.asarray(depth_l, dtype=np.float64), first_t, last_t, rep_t, A)
+        return TreeGraph(x=x, parent=parent, next_sibling=next_sibling, activity=act, kind=kind,
+                         glob=_global_features(ctx, objective, crossover, n), non_tau=non_tau, n_children=n_children)
 
     # subtree sizes: pre-order makes a subtree the range [i, i + size)
     size_l = [1] * n
@@ -224,11 +251,8 @@ def build_graph(value, ctx: LogContext, objective: Optional[float], crossover: b
     x[:, 21] = all_children * op
     x[:, 22] = repeats
 
-    glob = np.concatenate([ctx.log_features,
-                           np.array([(objective or 0.0) / 100, float(bool(crossover)), np.log1p(n) / 6],
-                                    dtype=np.float32)]).astype(np.float32)
-    return TreeGraph(x=x, parent=parent, next_sibling=next_sibling, activity=act, kind=kind, glob=glob,
-                     non_tau=non_tau, n_children=n_children)
+    return TreeGraph(x=x, parent=parent, next_sibling=next_sibling, activity=act, kind=kind,
+                     glob=_global_features(ctx, objective, crossover, n), non_tau=non_tau, n_children=n_children)
 
 
 def structure_graph(value) -> TreeGraph:

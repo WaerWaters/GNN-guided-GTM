@@ -1,0 +1,4 @@
+{
+ "label": "baseline hyperparameters + GNN v2b, 30 % of the draws a move or a removal",
+ "note": "GNN v2b (gnn_v2b) where 30 % of GNN v1's draws are restricted to the tree's moves and removals (gnn_detail_share 0.3): GNN v1 learned from today's random details and rarely picks the two mutations whose details v2b chooses; made by GNN/run_v2b.py"
+}

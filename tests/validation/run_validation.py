@@ -104,7 +104,8 @@ HEAD = {"f1": "F1-score", "fitness": "Fitness", "precision": "Precision", "gener
 SETTING_KEYS = ["population_size", "elite_count", "random_count", "tournament_size", "tournament_mutation_rate",
                 "crossover_probability", "log_filtering", "coverage", "min_support", "activity_floor",
                 # the mutation chooser (optional; src/utils.CHOOSER_KEYS): none = GTM's random choice
-                "chooser", "gnn_model", "gnn_tau", "gnn_eps", "gnn_scope",
+                "chooser", "gnn_model", "gnn_tau", "gnn_eps", "gnn_scope", "gnn_detail_model", "gnn_detail_tau",
+                "gnn_detail_eps", "gnn_detail_share",
                 # the GTM paper's published code (algorithm = original; tests/original_gtm/original.py)
                 "algorithm", "random_creation_rate", "elite_rate", "generator", "tournament_rate"]
 RULE_KEYS = ("coverage", "min_support", "activity_floor")   # our filter (not the original's)

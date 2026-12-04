@@ -49,15 +49,18 @@ def build_hyperparameters(population_size: int, elite_count: int, random_count: 
 
 
 # optional columns of a hyperparameter row that choose the mutation chooser (no columns: GTM's random choice)
-CHOOSER_KEYS = ["chooser", "gnn_model", "gnn_tau", "gnn_eps", "gnn_scope"]
+CHOOSER_KEYS = ["chooser", "gnn_model", "gnn_tau", "gnn_eps", "gnn_scope", "gnn_detail_model", "gnn_detail_tau",
+                "gnn_detail_eps", "gnn_detail_share"]
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def chooser_from_row(row: dict):
     """The mutation chooser of a hyperparameter row: chooser = gnn with gnn_model (a weights.npz from GNN/export.py,
-    relative to the repository or absolute), gnn_tau, gnn_eps and gnn_scope (all or best_parent); control_type or
-    control_uniform (the GNN chooser's sampling without the GNN, src/gnn/chooser.ControlChooser); None (GTM's random
-    choice) when there is no chooser column or it is empty or 'random'."""
+    relative to the repository or absolute), gnn_tau, gnn_eps and gnn_scope (all or best_parent), and for GNN v2b
+    gnn_detail_model (a detail model's weights.npz, or 'uniform' for the control; empty: today's random details),
+    gnn_detail_tau, gnn_detail_eps and gnn_detail_share (src/gnn/chooser.py); control_type or control_uniform (the GNN chooser's sampling without the GNN,
+    src/gnn/chooser.ControlChooser); None (GTM's random choice) when there is no chooser column or it is empty or
+    'random'."""
     kind = (row.get("chooser") or "random").strip().lower()
     if kind == "random":
         return None
@@ -75,8 +78,13 @@ def chooser_from_row(row: dict):
     def number(key, default):   # an empty column gives the default; 0 stays 0 (eps 0 = no uniform share)
         v = row.get(key)
         return default if v is None or (isinstance(v, str) and not v.strip()) else float(v)
+    detail = (row.get("gnn_detail_model") or "").strip() or None
+    if detail is not None and detail != "uniform" and not os.path.isabs(detail):
+        detail = os.path.join(ROOT, detail)
     return GNNChooser(path, tau=number("gnn_tau", 0.1), eps=number("gnn_eps", 0.1),
-                      scope=(row.get("gnn_scope") or "all").strip())
+                      scope=(row.get("gnn_scope") or "all").strip(), detail_model=detail,
+                      detail_tau=number("gnn_detail_tau", 0.1), detail_eps=number("gnn_detail_eps", 0.1),
+                      detail_share=number("gnn_detail_share", 0.0))
 
 
 def hyperparameters_from_row(row: dict) -> dict:

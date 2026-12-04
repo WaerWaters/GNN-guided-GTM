@@ -149,18 +149,20 @@ class TournamentMutator:
         With the default random chooser this is GTM's random mutation, with the same random calls as before.
         """
         pt_copy = deep_copy_tree(process_tree)
-        kind, node, operator = self.chooser.choose(pt_copy)
+        kind, node, operator, *detail = self.chooser.choose(pt_copy)
         index = pt_copy.get_all_nodes().index(node) if self.recorder is not None else None
-        new_tree = mutation_actions.apply(pt_copy, kind, node, operator, self.event_log.unique_activities())
+        new_tree = mutation_actions.apply(pt_copy, kind, node, operator, self.event_log.unique_activities(),
+                                          detail[0] if detail else None)
         self.last_action = Action(kind, index, node.operator if kind == 'operator_swap' else operator)
         return new_tree
 
-    def mutate_with(self, process_tree: ProcessTree, kind: str, index: int, operator) -> ProcessTree:
+    def mutate_with(self, process_tree: ProcessTree, kind: str, index: int, operator, detail=None) -> ProcessTree:
         """Applies a chosen mutation (type, node index in get_all_nodes(), new operator for a swap) to a copy of the
-        tree; its secondary choices stay random (src/gnn/actions.py)."""
+        tree; its secondary choices stay random (src/gnn/actions.py), unless a move or a removal comes with its
+        detail (GNN v2b: target, position, shape; src/gnn/details.py)."""
         pt_copy = deep_copy_tree(process_tree)
         node = pt_copy.get_all_nodes()[index]
-        new_tree = mutation_actions.apply(pt_copy, kind, node, operator, self.event_log.unique_activities())
+        new_tree = mutation_actions.apply(pt_copy, kind, node, operator, self.event_log.unique_activities(), detail)
         self.last_action = Action(kind, index, node.operator if kind == 'operator_swap' else operator)
         return new_tree
 
@@ -280,8 +282,8 @@ class TournamentMutator:
             chosen = {i: c for (i, _), c in zip(to_mutate, choices)}
             for i, (parent1, before, crossover_child) in enumerate(plans):
                 if before is not None:
-                    kind, index, operator = chosen[i]
-                    child = self.mutate_with(before, kind, index, operator)
+                    kind, index, operator, *detail = chosen[i]
+                    child = self.mutate_with(before, kind, index, operator, detail[0] if detail else None)
                 else:
                     child = crossover_child
                 text = canonical(child)

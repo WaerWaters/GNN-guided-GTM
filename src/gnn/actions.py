@@ -157,9 +157,43 @@ def loop_addition(tree: ProcessTree, leaf: ProcessTree) -> ProcessTree:
     return tree
 
 
-def apply(tree: ProcessTree, kind: str, node: ProcessTree, operator: Optional[Operator], activities: List[str]):
+def apply_detail(tree: ProcessTree, kind: str, node: ProcessTree, detail) -> ProcessTree:
+    """A move or a removal with chosen details (GNN v2b, src/gnn/details.py), in place: detail = (target, position,
+    shape), target = a pre-order index of the tree before the mutation, position = among the target's children once
+    the node has left, shape = an index into details.SHAPES. A move puts the leaf there; a removal the removed subtree
+    itself (shape subtree), one operator over its activities that are no longer in the tree (seq, xor, and), or that
+    single activity (leaf)."""
+    from src.gnn.details import SHAPES
+    target_index, position, shape = detail
+    target = tree.get_all_nodes()[target_index]
+    parent = node.parent
+    parent.children.remove(node)
+    name = SHAPES[shape]
+    new = node
+    if kind == 'subtree_removal' and name != "subtree":
+        labels = [leaf.label for leaf in node.get_all_nodes() if leaf.operator is None and leaf.label is not None]
+        remaining = {leaf.label for leaf in tree.get_all_nodes() if leaf.operator is None and leaf.label is not None}
+        missing = [a for a in labels if a not in remaining]
+        if missing:
+            if name == "leaf" or len(missing) == 1:
+                new = ProcessTree(label=missing[0])
+            else:
+                new = ProcessTree(operator={"seq": Operator.SEQUENCE, "xor": Operator.XOR,
+                                            "and": Operator.PARALLEL}[name])
+                for a in missing:
+                    new.add_child(ProcessTree(label=a))
+    target.children.insert(position, new)
+    new.parent = target
+    return tree
+
+
+def apply(tree: ProcessTree, kind: str, node: ProcessTree, operator: Optional[Operator], activities: List[str],
+          detail=None):
     """Applies one mutation to `tree` in place (the node belongs to it) and returns the tree; the secondary choices
-    (child order, move target, the new random subtree and where it goes) stay random."""
+    (child order, move target, the new random subtree and where it goes) stay random, unless a move or a removal
+    comes with its detail (target, position, shape; apply_detail)."""
+    if detail is not None and kind in ('subtree_removal', 'leaf_addition'):
+        return apply_detail(tree, kind, node, detail)
     if kind == 'operator_swap':
         return operator_swap(tree, node, operator)
     if kind == 'subtree_removal':

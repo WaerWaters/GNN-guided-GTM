@@ -11,7 +11,7 @@ The gate (the plan): on the validation logs' densely labelled trees the GNN's to
 least twice as often as a uniformly random action, and the GNN beats every baseline. It is reported for all dense
 trees and for the populations' best trees alone (the trees GTM mutates most).
 
-Writes GNN/models/<first model>/offline.md and offline.json.
+Writes GNN/models/<first model>/offline.md and offline.json (offline_<tag>.* with --tag).
 
 Usage (from the repository root):
     python GNN/eval_offline.py --models v1_tree --train v1 --val v1_val
@@ -127,6 +127,8 @@ def main():
     ap.add_argument("--models", nargs="+", default=["v1_tree"])
     ap.add_argument("--train", nargs="+", default=["v1"], help="training datasets (for the baselines)")
     ap.add_argument("--val", nargs="+", default=["v1_val"])
+    ap.add_argument("--graphs", default="f1", help="the datasets' graphs_<name> folder (GNN/dataset.py --graphs)")
+    ap.add_argument("--tag", default="", help="writes offline_<tag>.md/.json instead of offline.md/.json")
     ap.add_argument("--boosting-samples", type=int, default=60000, help="training samples for gradient boosting")
     ap.add_argument("--tau", type=float, default=1.0, help="temperature of the sampled-action metric")
     ap.add_argument("--eps", type=float, default=0.2, help="share of uniform choices in the sampled-action metric")
@@ -134,8 +136,8 @@ def main():
     args = ap.parse_args()
     t0 = time.time()
     torch.set_num_threads(min(16, os.cpu_count() or 1))
-    train_runs = [r for d in args.train for r in D.load(d)]
-    val_runs = [r for d in args.val for r in D.load(d)]
+    train_runs = [r for d in args.train for r in D.load(d, args.graphs)]
+    val_runs = [r for d in args.val for r in D.load(d, args.graphs)]
     items = validation_items(val_runs, 10 ** 9, args.seed)
     base = labelled(items)
     results, notes = {}, {}
@@ -180,7 +182,8 @@ def main():
                       "pass": g["lift"] >= 2 and all(beats.values())}
 
     out_dir = os.path.join(HERE, "models", main_name)
-    with open(os.path.join(out_dir, "offline.json"), "w") as fh:
+    stem = f"offline_{args.tag}" if args.tag else "offline"
+    with open(os.path.join(out_dir, stem + ".json"), "w") as fh:
         json.dump({"results": results, "notes": notes, "gate": gate, "settings": vars(args)}, fh, indent=1)
     lines = [f"# Offline evaluation of {main_name}", "",
              f"Validation logs: {', '.join(sorted({r.meta['log'] for r in val_runs}))} ({len(val_runs)} runs). "
@@ -229,7 +232,7 @@ def main():
                      + ", ".join(f"{b} {'yes' if ok else 'NO'}" for b, ok in g["beats"].items())
                      + f" -> {'PASS' if g['pass'] else 'FAIL'}")
     lines.append(f"\n({time.time() - t0:.0f} s)")
-    with open(os.path.join(out_dir, "offline.md"), "w", encoding="utf-8") as fh:
+    with open(os.path.join(out_dir, stem + ".md"), "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     print("\n".join(lines))
 

@@ -23,6 +23,14 @@ Challenge 2011 (624 activities) only with --include-bpic2011.
 --set validation: the validation logs (BPIC15_1f, 2f, 4f, 5f, Receipt, Hospital Billing, in bo_candidates/), with
 --seeds-validation seeds each: the data the GNN is chosen on (early stopping, the offline gate), never trained on.
 
+Who chooses the mutations (--chooser): random = GTM's random choice (v1's data); gnn = a trained GNN
+(--gnn-model, --gnn-tau, --gnn-eps), so the data shows the trees a GNN-guided run reaches (v2a's data: GNN v1 with
+a larger uniform share than in use, 0.2, for some exploration). The header records the chooser.
+
+Longer runs for the real logs: --time-limit-real and --stagnation-limit-real (default: as for the others), so the
+large logs (BPI Challenge 2018: 3 generations in 60 s) give more than their first generations. --dense-every-best
+labels the best tree more often than the middle and the worst (default: as --dense-every).
+
 Outputs besides the runs: runs.csv (one row per run) and summary.md (how often a random mutation improves the tree:
 the base rate the GNN must beat, per group of logs and per mutation type; and the same for the dense labels).
 Resumable: runs whose file exists are skipped. --summary-only rebuilds runs.csv and summary.md.
@@ -31,6 +39,8 @@ Usage (from the repository root):
     python GNN/synthetic.py --logs 300
     python GNN/record.py --dataset v1 --memory-gb 280
     python GNN/record.py --set validation --dataset v1_val --dense-every 5 --memory-gb 280
+    python GNN/record.py --dataset v2a --chooser gnn --seed-start 3000 --seeds-real 8 --time-limit-real 180 \
+        --dense-every-best 5 --dense-seconds 600 --memory-gb 280                    (GNN v2a's data, see run_v2a.py)
 """
 import argparse
 import csv
@@ -86,9 +96,10 @@ def group_of(row):
 
 
 def select_tasks(args):
+    start = args.seed_start
     if args.set == "validation":
         return [({"log": log, "kind": "validation", "source": "validation log", "path": f"bo_candidates/{f}"},
-                 SEED_START + i) for log, f in VALIDATION.items() for i in range(args.seeds_validation)]
+                 start + i) for log, f in VALIDATION.items() for i in range(args.seeds_validation)]
     rng = random.Random(args.seed)
     by_year = defaultdict(list)
     tasks = []
@@ -102,11 +113,11 @@ def select_tasks(args):
         elif row["log"] == "bpic2011" and not args.include_bpic2011:
             continue
         else:
-            tasks += [(row, SEED_START + i) for i in range(args.seeds_real)]
+            tasks += [(row, start + i) for i in range(args.seeds_real)]
     for year in sorted(by_year):
         rows = by_year[year]
-        tasks += [(row, SEED_START) for row in rng.sample(rows, min(args.pdc_per_year, len(rows)))]
-    tasks += [(row, SEED_START) for row in synthetic[:args.synthetic]]
+        tasks += [(row, start) for row in rng.sample(rows, min(args.pdc_per_year, len(rows)))]
+    tasks += [(row, start) for row in synthetic[:args.synthetic]]
     return tasks
 
 
@@ -134,6 +145,10 @@ def record_run(task):
     hp = load_hyperparameters_from_csv(os.path.join(ROOT, "best_parameters.csv"))
     rec = MutationRecorder(el.unique_activities(), {"log": task["log"], "seed": task["seed"]})
     hp["mutator"].recorder = rec
+    if task["chooser"]["name"] == "gnn":   # a GNN chooses the mutations (the recorder works with its batched rounds)
+        from src.gnn.chooser import GNNChooser
+        c = task["chooser"]
+        hp["mutator"].chooser = GNNChooser(c["model"], tau=c["tau"], eps=c["eps"])
     ga = GeneticAlgorithm()
     with SuppressPrints():
         best = ga.run(eventlog=el, population_size=hp["population_size"], mutator=hp["mutator"],
@@ -155,11 +170,13 @@ def record_run(task):
             seen.add(v)
             lf.append(v)
     in_l = Counter(tuple(index[e.activity] for e in trace.events) for trace in el.traces)
-    header = {"header": True, "version": 1, "log": task["log"], "group": task["group"], "seed": task["seed"],
+    header = {"header": True, "version": 2, "log": task["log"], "group": task["group"], "seed": task["seed"],
+              "chooser": task["chooser"],
               "activities": rec.activities, "lf_variants": [list(v) for v in lf],
               "lf_cases_in_l": [in_l[v] for v in lf], "cases_in_l": len(el.traces),
               "generations": len(ga.monitor.generations), "run_seconds": round(run_seconds, 2),
-              "best_obj": best.get_fitness(), "settings": {k: task[k] for k in ("time_limit", "stagnation_limit")},
+              "best_obj": best.get_fitness(),
+              "settings": {k: task[k] for k in ("time_limit", "stagnation_limit", "dense_every", "dense_every_best")},
               "mut_rows": len(rec.rows), "dense_trees": len(dense), "labelled_after_run": labelled}
     path = task["out"]
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -223,13 +240,16 @@ def _dense(ga, rec, objective, task):
     activities = sorted(ga.filtered_eventlog.unique_activities())  # what the mutations of the run used (L_f's)
     out = []
     for g, population in enumerate(ga.monitor.populations):
-        if g % task["dense_every"]:
+        every = g % task["dense_every"] == 0
+        if not every and g % task["dense_every_best"]:
             continue
         trees = sorted((t for t in population.get_population() if t.get_fitness() is not None),
                        key=lambda t: t.get_fitness(), reverse=True)
         if not trees:
             continue
-        for which, tree in (("best", trees[0]), ("middle", trees[len(trees) // 2]), ("worst", trees[-1])):
+        which_trees = [("best", trees[0])] + ([("middle", trees[len(trees) // 2]), ("worst", trees[-1])] if every
+                                              else [])
+        for which, tree in which_trees:
             if time.time() > deadline:
                 return out
             rows = []
@@ -398,8 +418,20 @@ def main():
     ap.add_argument("--logs", nargs="*", default=None, help="only these training logs (names as in logs.csv)")
     ap.add_argument("--time-limit", type=float, default=60)
     ap.add_argument("--stagnation-limit", type=int, default=50)
+    ap.add_argument("--time-limit-real", type=float, default=None, help="for the real and tuning logs (default: "
+                    "--time-limit)")
+    ap.add_argument("--stagnation-limit-real", type=int, default=None, help="for the real and tuning logs (default: "
+                    "--stagnation-limit)")
+    ap.add_argument("--chooser", choices=["random", "gnn"], default="random",
+                    help="who chooses the mutations: GTM's random choice (default) or a GNN")
+    ap.add_argument("--gnn-model", default=os.path.join(HERE, "models", "v1_tree", "weights.npz"))
+    ap.add_argument("--gnn-tau", type=float, default=0.1)
+    ap.add_argument("--gnn-eps", type=float, default=0.2, help="the GNN's uniform share while recording (0.2)")
+    ap.add_argument("--seed-start", type=int, default=SEED_START, help=f"first seed (default {SEED_START})")
     ap.add_argument("--label-seconds", type=float, default=600, help="labelling after a run, at most (600)")
     ap.add_argument("--dense-every", type=int, default=10, help="dense labels every n-th generation (10)")
+    ap.add_argument("--dense-every-best", type=int, default=None,
+                    help="dense labels of the best tree every n-th generation (default: --dense-every)")
     ap.add_argument("--repeats", type=int, default=3, help="tries of each action in the dense labels (3)")
     ap.add_argument("--dense-seconds", type=float, default=300, help="dense labels per run, at most (300)")
     ap.add_argument("--seed", type=int, default=0, help="seed of the log sample (default 0)")
@@ -414,6 +446,13 @@ def main():
         return
     import bo_common as C
     import run_validation as V
+    chooser = {"name": args.chooser}
+    if args.chooser == "gnn":
+        if not os.path.exists(args.gnn_model):
+            sys.exit(f"missing {args.gnn_model} (GNN/export.py)")
+        chooser.update(model=os.path.abspath(args.gnn_model), tau=args.gnn_tau, eps=args.gnn_eps)
+        from src.gnn import fast
+        fast.warm_up()   # compile once here; the runs load the kernels from the disk cache
     tasks = []
     for row, seed in select_tasks(args):
         if args.logs and row["log"] not in args.logs:
@@ -421,10 +460,14 @@ def main():
         out = run_file(out_dir, row["log"], seed)
         if os.path.exists(out):
             continue
+        real = group_of(row) in ("real", "tuning")
         tasks.append({"log": row["log"], "group": group_of(row), "file": os.path.join(LOGS_DIR, row["path"]),
-                      "seed": seed, "out": out, "time_limit": args.time_limit,
-                      "stagnation_limit": args.stagnation_limit, "label_seconds": args.label_seconds,
-                      "dense_every": args.dense_every, "repeats": args.repeats, "dense_seconds": args.dense_seconds})
+                      "seed": seed, "out": out, "chooser": chooser,
+                      "time_limit": args.time_limit_real if real and args.time_limit_real else args.time_limit,
+                      "stagnation_limit": (args.stagnation_limit_real if real and args.stagnation_limit_real
+                                           else args.stagnation_limit), "label_seconds": args.label_seconds,
+                      "dense_every": args.dense_every, "dense_every_best": args.dense_every_best or args.dense_every,
+                      "repeats": args.repeats, "dense_seconds": args.dense_seconds})
     workers = args.workers or C.physical_cores()[0]
     budget = args.memory_gb or 0.8 * V.memory_limit_gb()
     need = {id(t): 0.4 + os.path.getsize(t["file"]) / 1024 ** 3 * 35 for t in tasks}

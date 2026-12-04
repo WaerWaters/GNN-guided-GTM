@@ -1,5 +1,6 @@
 pm4py
 numpy
+numba        # optional: compiles the GNN chooser's hot path (src/gnn/fast.py); without it the NumPy code runs
 lxml
 graphviz
 matplotlib

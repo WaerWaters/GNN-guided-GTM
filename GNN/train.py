@@ -121,6 +121,7 @@ def main():
     ap = argparse.ArgumentParser(description="Training the GNN on recorded mutations.")
     ap.add_argument("--train", nargs="+", default=["v1"], help="training datasets (GNN/data/<name>)")
     ap.add_argument("--val", nargs="+", default=["v1_val"], help="validation datasets")
+    ap.add_argument("--graphs", default="f1", help="the datasets' graphs_<name> folder (GNN/dataset.py --graphs)")
     ap.add_argument("--name", default="v1", help="model name (GNN/models/<name>)")
     ap.add_argument("--hidden", type=int, default=48)
     ap.add_argument("--layers", type=int, default=4)
@@ -144,8 +145,8 @@ def main():
     # small graphs: many threads mostly wait on each other (default: at most 16)
     torch.set_num_threads(args.threads or min(16, os.cpu_count() or 1))
     use_act = not args.tree_only
-    train_runs = [r for d in args.train for r in D.load(d)]
-    val_runs = [r for d in args.val for r in D.load(d)]
+    train_runs = [r for d in args.train for r in D.load(d, args.graphs)]
+    val_runs = [r for d in args.val for r in D.load(d, args.graphs)]
     train_logs = {r.meta["log"] for r in train_runs}
     overlap = train_logs & {r.meta["log"] for r in val_runs}
     if overlap:

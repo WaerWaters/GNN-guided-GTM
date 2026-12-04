@@ -147,7 +147,7 @@ class GNNTournamentMutator(_mutator_base()):
         if todo:
             choices = self.chooser.choose_batch([children[i] for i in todo], [parent_objective[i] for i in todo],
                                                 [True] * len(todo))
-            for i, (kind, node, operator) in zip(todo, choices):
+            for i, (kind, node, operator, *_) in zip(todo, choices):   # a GNN v2b detail is not used here
                 children[i] = self.mutate_with(children[i], kind, node, operator)
         for child in children:
             new_population.add_tree(child)

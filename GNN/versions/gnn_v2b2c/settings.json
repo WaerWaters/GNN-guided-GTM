@@ -1,0 +1,4 @@
+{
+ "label": "baseline hyperparameters + GNN v2b2c (GNN v2b2 judged on the full log)",
+ "note": "GNN v2b2c: GNN v2b2 with both models trained on labels judged on the full log L as well: a mutation only counts as good when it improves the tree on L_f without making it worse on L (GNN/judge_on_l.py). Action model v1dc_tree, detail model v2b2c; GTM unchanged (it selects on L_f). Made by GNN/run_v2b2c.py."
+}

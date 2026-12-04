@@ -16,9 +16,15 @@ tree are averaged (its secondary choices are random): the label is the mean gain
 improved by more than GAIN. Swaps to the node's own operator (GTM's random swap allows them; the GNN does not) are
 left out. Stalled runs (record.py: more than 500 mutations per generation) are left out.
 
+--graphs names the output folder (graphs_<name>): f1 = the features f1 with every label, as v1 was trained; f1n = the
+same without the swaps of single-child nodes (SEQ(a), XOR(a) and AND(a) are the same model, so the child equals the
+tree and its gain is 0). The GNN chooser never offers those swaps (src/gnn/chooser.py), but with them in the labels
+the ranking loss learned to put gain-0 actions first on trees where every real action loses (phase 4).
+
 Usage (from the repository root):
     python GNN/dataset.py --dataset v1
     python GNN/dataset.py --dataset v1_val
+    python GNN/dataset.py --dataset v2a --graphs f1n
 The training script reads the .npz files with load() and assembles batches with batch().
 """
 import argparse
@@ -43,6 +49,7 @@ from src.gnn.log_context import ACT_EDGE_FEATURES, ACT_FEATURES, LogContext  # n
 GAIN = 0.05
 STALLED = 500
 FEATURES = "f1"
+GRAPHS = {"f1": False, "f1n": True}   # graphs folder -> whether the swaps of single-child nodes are left out
 # sample kinds
 BEST_PARENT, CROSSOVER, DENSE_BEST, DENSE_MIDDLE, DENSE_WORST = range(5)
 SAMPLE_KINDS = ["best_parent", "crossover_child", "dense_best", "dense_middle", "dense_worst"]
@@ -68,6 +75,7 @@ def _node_kind(value, index):
 def build_run(task):
     """One recording -> one .npz of samples. Returns (run name, number of samples, note)."""
     path, out, cap, seed = task["path"], task["out"], task["cap"], task["seed"]
+    drop_noop = task.get("drop_noop", False)
     rng = random.Random(seed)
     with gzip.open(path, "rt", encoding="utf-8") as fh:
         header = json.loads(fh.readline())
@@ -125,7 +133,7 @@ def build_run(task):
     s_kind, s_gen, s_obj = [], [], []
     for value, obj, crossover, kind, g, labels in samples:
         gr = build_graph(value, ctx, obj, crossover)
-        ok = [(n, s) for (n, s) in labels if n < gr.n]
+        ok = [(n, s) for (n, s) in labels if n < gr.n and not (drop_noop and s < 4 and gr.n_children[n] == 1)]
         if not ok:
             continue
         xs.append(gr.x)
@@ -263,12 +271,14 @@ def batch(items, use_activities: bool = True):
 def main():
     ap = argparse.ArgumentParser(description="Recordings to GNN training samples (graphs with labels).")
     ap.add_argument("--dataset", default="v1")
+    ap.add_argument("--graphs", choices=list(GRAPHS), default=FEATURES,
+                    help="output graphs_<name>: f1 (every label) or f1n (no swaps of single-child nodes)")
     ap.add_argument("--cap-crossover", type=int, default=400, help="crossover children per run at most (400)")
     ap.add_argument("--workers", type=int, default=0, help="processes (default: all cores)")
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
     src = os.path.join(HERE, "data", args.dataset, "runs")
-    out_dir = os.path.join(HERE, "data", args.dataset, f"graphs_{FEATURES}")
+    out_dir = os.path.join(HERE, "data", args.dataset, f"graphs_{args.graphs}")
     os.makedirs(out_dir, exist_ok=True)
     tasks = []
     for f in sorted(os.listdir(src)):
@@ -276,7 +286,7 @@ def main():
             out = os.path.join(out_dir, f[:-len(".jsonl.gz")] + ".npz")
             if not os.path.exists(out):
                 tasks.append({"path": os.path.join(src, f), "out": out, "cap": args.cap_crossover,
-                              "seed": args.seed + len(tasks)})
+                              "seed": args.seed + len(tasks), "drop_noop": GRAPHS[args.graphs]})
     workers = args.workers or os.cpu_count() or 1
     print(f"{len(tasks)} runs to build with {workers} processes -> {out_dir}", flush=True)
     t0, total, notes = time.time(), 0, defaultdict(list)

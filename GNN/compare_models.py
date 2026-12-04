@@ -50,13 +50,14 @@ def main():
     ap = argparse.ArgumentParser(description="GNNs over training seeds, on the validation logs.")
     ap.add_argument("--models", nargs="+", required=True)
     ap.add_argument("--val", nargs="+", default=["v1_val"])
+    ap.add_argument("--graphs", default="f1", help="the datasets' graphs_<name> folder (GNN/dataset.py --graphs)")
     ap.add_argument("--pair", nargs=2, default=None, help="the two groups to compare tree by tree")
     ap.add_argument("--tag", default="seeds")
     ap.add_argument("--bootstrap", type=int, default=2000)
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
     torch.set_num_threads(min(16, os.cpu_count() or 1))
-    val_runs = [r for d in args.val for r in D.load(d)]
+    val_runs = [r for d in args.val for r in D.load(d, args.graphs)]
     items = validation_items(val_runs, 10 ** 9, args.seed)
     dense_idx = [i for i, (r, s) in enumerate(items) if r.s_kind[s] >= 2]
     run_of = np.array([id(items[i][0]) for i in dense_idx])
