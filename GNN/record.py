@@ -34,13 +34,15 @@ labels the best tree more often than the middle and the worst (default: as --den
 Outputs besides the runs: runs.csv (one row per run) and summary.md (how often a random mutation improves the tree:
 the base rate the GNN must beat, per group of logs and per mutation type; and the same for the dense labels).
 Resumable: runs whose file exists are skipped. --summary-only rebuilds runs.csv and summary.md.
+runs.csv and summary.md are in git, the run files are not: a dataset folder with the two but no run files (a new
+clone) keeps them as runs_earlier.csv and summary_earlier.md before it records (keep_earlier).
 
 Usage (from the repository root):
     python GNN/synthetic.py --logs 300
     python GNN/record.py --dataset v1 --memory-gb 280
     python GNN/record.py --set validation --dataset v1_val --dense-every 5 --memory-gb 280
     python GNN/record.py --dataset v2a --chooser gnn --seed-start 3000 --seeds-real 8 --time-limit-real 180 \
-        --dense-every-best 5 --dense-seconds 600 --memory-gb 280                    (GNN v2a's data, see run_v2a.py)
+        --dense-every-best 5 --dense-seconds 600 --memory-gb 280   (GNN v2a's data; run_v2a.py is in gnn-v2~1)
 """
 import argparse
 import csv
@@ -405,6 +407,21 @@ def summarize(out_dir):
 
 
 # ------------------------------------------------------------------------------------------------ main
+def keep_earlier(out_dir, sub):
+    """runs.csv and summary.md of a dataset are in git, its run files (in out_dir/sub) are not. When the folder has
+    the two but no run files (a new clone), they are kept as runs_earlier.csv and summary_earlier.md, so that a new
+    recording does not add its rows to the old runs.csv."""
+    folder = os.path.join(out_dir, sub)
+    if any(f.endswith(".jsonl.gz") for f in os.listdir(folder)):
+        return
+    for name in ("runs.csv", "summary.md"):
+        path = os.path.join(out_dir, name)
+        if os.path.exists(path):
+            stem, ext = os.path.splitext(name)
+            os.replace(path, os.path.join(out_dir, f"{stem}_earlier{ext}"))
+            print(f"{os.path.relpath(path, ROOT)} has no run files: kept as {stem}_earlier{ext}", flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Recording runs and labels for the GNN's training data.")
     ap.add_argument("--dataset", default="v1", help="name of the dataset (GNN/data/<dataset>)")
@@ -444,6 +461,7 @@ def main():
     if args.summary_only:
         summarize(out_dir)
         return
+    keep_earlier(out_dir, "runs")
     import bo_common as C
     import run_validation as V
     chooser = {"name": args.chooser}

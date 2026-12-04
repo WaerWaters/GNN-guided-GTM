@@ -3,8 +3,10 @@
 GTM picks the type and the place of each mutation at random. The GNN picks them instead: from the tree and the
 filtered event log L_f it scores every allowed mutation, and GTM samples from those scores. **GNN v1** is the model
 `GNN/models/v1_tree` (no activity nodes) with temperature 0.1 and exploration share 0.1, run with the baseline's
-hyperparameters (`GNN/versions/gnn_tree_t01`); its results are [below](#results-of-gnn-v1). The plan, with the phases
-and their gates, is in the project's plan document.
+hyperparameters (`GNN/versions/gnn_tree_t01`); its results are [below](#results-of-gnn-v1). **GNN v2**
+(`GNN/versions/gnn_v2b2`) adds a second model that chooses where a move or a removal puts its block and in which
+shape, and an action model trained for those chosen details ([GNN v2](#gnn-v2)). The plans, with the phases and
+their gates, are in the project's plan documents.
 
 | Where | What |
 |---|---|
@@ -26,7 +28,9 @@ and their gates, is in the project's plan document.
 | `GNN/versions/` | phase 4: GNN versions (hyperparameters + chooser columns) for the convergence and benchmark tests |
 | `GNN/compare_models.py` | phase 3: trained GNNs over several training seeds (mean, spread, tree-by-tree difference) |
 | `GNN/models/v1_tree/` | GNN v1: `model.pt` (PyTorch), `weights.npz` (what GTM loads), `config.json`, training history |
-| `GNN/results/` | the results of GNN v1 (phases 5 and 6, the GTM paper's GTM with and without it) |
+| `GNN/models/v1d_tree/`, `v2b2/` | GNN v2: the action model and the detail model (`v2b/`: the first detail model, used to record v2b2's data) |
+| `GNN/results/` | the results of GNN v1 (phases 5 and 6, the GTM paper's GTM with and without it) and of GNN v2's tests |
+| `GNN/data/<dataset>/` | each recording's `runs.csv` and `summary.md` (and the relabelling's); the run files themselves are not in git |
 | `tests/original_gtm/`, `tests/final/run_final_original.py` | the GTM paper's published GTM, with and without the GNN |
 
 ## Event logs
@@ -100,7 +104,8 @@ Both passed the offline gate (on the populations' best trees the top-scored acti
 often as a random one) and were about equally good over three training seeds each (`GNN/models/compare_seeds.md`: the
 activity nodes added nothing measurable). Inside GTM the full model was no better and slower (phase 4), so the
 tree-only `v1_tree` became GNN v1. Only `v1_tree` is kept in the repository; `v1` and the seed repeats are in the git
-history before the tag `gnn-v1`. The training data (`GNN/data/`) is not in git; `GNN/record.py` makes it again.
+history before the tag `gnn-v1`. The training data's run files (`GNN/data/<dataset>/runs/`) are not in git (only
+each dataset's `runs.csv` and `summary.md`); `GNN/record.py` makes them again.
 
 - **Input graph.** The tree's nodes (kind, depth, children, position, size, and how an operator's children behave in
   L_f: together, in order, one at a time, repeated) and one node per activity of L_f (how often it occurs, starts,
@@ -188,27 +193,59 @@ GNN's speed turns into better models; in ours both versions reach the same plate
 python tests/final/run_final_original.py --memory-gb 280 --memory-share 1.0
 ```
 
-## GNN v2 (in progress)
+## GNN v2
 
-The candidates and their order are in the project's plan (claude/gnn_v2_plan.md). Step 0 and the first candidate run
-with one command on UCloud (`pip install numba -r GNN/requirements-train.txt`). GNN v1's recordings
-(`GNN/data/v1`, `GNN/data/v1_val`) are not in git: run files that are missing are recorded again with v1's settings
-first (steps `record_v1`, `record_v1_val`; all missing: ~20-30 min + ~20 min on 48 vCPUs):
+**GNN v2 = `GNN/versions/gnn_v2b2`** (called GNN v2b2 while it was made, `gnn_v2b2_head` in `GNN/results/v2b2_*`).
+Two models choose a mutation, both sampled with temperature 0.1 and exploration share 0.1:
+
+- the **action model** `GNN/models/v1d_tree` chooses the mutation (type, node, operator of a swap) as GNN v1 does: the
+  same model and recipe as v1_tree, trained on GNN v1's data with every move and removal labelled again with
+  details the detail model chooses (`GNN/relabel_details.py`), so it knows what a move or a removal is worth with
+  good details (GNN v1 learned from today's random ones and seldom picked them);
+- the **detail model** `GNN/models/v2b2` (`GNN/model.DetailGNN`: GNN v1's encoder and a head over the candidates)
+  chooses a move's or a removal's details: the operator node the block goes to, its position there and its shape
+  (the block itself, or for a removal one SEQ / XOR / AND over its activities, or its single activity). Swaps and
+  loops keep their random details (step 0: they never mattered).
 
 ```bash
-python GNN/run_v2a.py --memory-gb 280
+python GTM.py --log_path LOG.xes --output_path model.pnml --gnn GNN/models/v1d_tree/weights.npz \
+    --gnn_details GNN/models/v2b2/weights.npz
 ```
+
+Results on the 6 validation logs, 22 seeds, paired by log and seed with GNN v1 (compiled: `gnn_v1_fast`) in the same
+job (`GNN/results/v2b2_convergence`, `v2b2_validation`; repeated in `v2b2c_convergence`, `v2b2c_validation`):
+
+- **Faster convergence**: a run reaches 95 % of its own improvement in 8.5 s instead of 14.9 s; +3.7 objective
+  points at 10 s (repeat: +4.3), +0.8 at 30 s, +0.5 at 60 s (p 0.001; in the repeat +0.5, p 0.45). The gains are on the logs
+  where GNN v1 still improves late (BPIC15_2f +12.0 and BPIC15_4f +5.4 at 10 s).
+- **F1 with the stagnation stop** +0.008 (p 0.001; full-log objective +1.0, p < 0.001); F1 >= 0.95 in 95 % of the
+  runs against 81-82 %, and the runs stop sooner (22-24 s against 30-32 s).
+- The two models take 3.2 % of a run's time (GNN v1: 1.8 %); a detail choice costs 0.6-0.8 ms.
+- Not yet run on the benchmark logs (the test set).
+- Open: some runs of every GNN version end with a tree that is good on L_f and poor on L (BPIC15_1f: L_f objective
+  92.2, full log 64.7, F1 0.14). GTM's selection on L_f keeps them; GNN v2b2c (below) showed that labels judged on
+  L do not remove them, so a fix belongs in GTM (its selection or the tree it returns).
+
+### How GNN v2 was made
+
+Three commands on UCloud (48 vCPUs, `pip install numba -r GNN/requirements-train.txt`), each resumable (the two
+`run_` scripts with `--steps` and `--dry-run`), every step on the training logs or the validation logs only:
+
+```bash
+python GNN/headroom.py --seeds 8 --memory-gb 280   # step 0: the room for a better chooser (GNN/results/headroom)
+python GNN/run_v2b.py --memory-gb 280              # GNN v2b: the first detail recording and detail model v2b
+python GNN/run_v2b2.py --memory-gb 280             # GNN v2b2 = GNN v2: the second recording, v2b2, v1d_tree
+```
+
+`run_v2b2.py` records GNN v1's recordings (`GNN/data/v1`, `v1_val`) again when their run files are missing (steps
+`record_v1`, `record_v1_val`; all missing: ~20-30 min + ~20 min), because they are not in git.
 
 - **Step 0, room for a better chooser** (`GNN/headroom.py` -> `GNN/results/headroom/summary.md`): on the best trees
   of GNN v1 runs on the validation logs, how often today's mutations improve them (with their random details), how
   often a fully chosen mutation does (every swap order, move target and position, removal shape and target, loop
-  side), and for the trees no single mutation improves, whether two mutations in a row do.
-- **v2a, better data** (`GNN/models/v2a`, version `GNN/versions/gnn_v2a`): the same model as v1_tree, trained on v1's
-  data plus runs recorded with GNN v1 choosing (`record.py --chooser gnn`: the trees a GNN-guided run reaches), with
-  longer runs and more seeds on the real logs, the best tree labelled more often, and the swaps of single-child nodes
-  left out of the labels (`dataset.py --graphs f1n`). Offline: `GNN/models/v2a/offline_v2a_val.md`, `offline_v1_val.md`;
-  online against gnn_v1_fast on the validation logs: `GNN/results/v2a_convergence`, `GNN/results/v2a_validation`.
-  Result (4 Dec 2026): better offline, not better in GTM (slower early, BPIC15_2f clearly worse); rejected.
+  side), and for the trees no single mutation improves, whether two mutations in a row do. At the last generation
+  today's mutations improve 7 % of the best trees and fully chosen ones 64 %, almost all by a move or a removal; two
+  steps add little.
 
 ### GNN v2b: chosen details for moves and removals
 
@@ -226,10 +263,6 @@ choice of the mutation and adds a second model for those details:
 | `GNN/eval_details.py` | offline: against uniformly random details, today's details and gradient boosting on the features |
 | `src/gnn/infer.DetailModel`, `GNN/export.py` | the detail model in NumPy (the encoder compiled as GNN v1's) |
 | `GNN/run_v2b.py` | every step in one command |
-
-```bash
-python GNN/run_v2b.py --memory-gb 280
-```
 
 The test (validation logs only, 22 seeds) runs four versions in one job: `gnn_v1_fast`, `gnn_v2b` (the detail model),
 `gnn_v2b_uniform` (details uniformly random from the same candidates: what the model adds) and `gnn_v2b_share30`
@@ -251,33 +284,36 @@ Result (4 Dec 2026): faster convergence (all logs, 30 s: v2b +1.0, share30 +1.8 
 | `GNN/relabel_details.py` | GNN v1's recordings with every move and removal labelled with the detail model's details (3 tries, as GTM draws them); the trajectory's moves and removals left out |
 | `GNN/run_v2b2.py` | every step in one command |
 
-```bash
-python GNN/run_v2b2.py --memory-gb 280
-```
-
 The detail model v2b2 is trained on v2b + v2b2 (about 3x the data) and compared offline with v2b; the action model
 v1d_tree is v1_tree's recipe on the relabelled data (`GNN/data/v1d`). The test runs seven versions in one job:
 `gnn_v1_fast`, `gnn_v2b_share30` (v2b's best), `gnn_v2b2_s30` / `s50` / `s70` (GNN v1's actions, v2b2's details,
 30 / 50 / 70 % moves and removals), `gnn_v2b2` and `gnn_v2b2_head_s30` (v1d_tree's actions, v2b2's details; no
 share / 30 %).
 
-Result (4 Dec 2026): **GNN v2b2 = `gnn_v2b2`** (called `gnn_v2b2_head` in `GNN/results/v2b2_*`): time to 95 % 8.5 s
-against 14.9 s for GNN v1 fast (all logs, 10 s: +3.7 objective points), F1 above GNN v1 fast (p 0.001); no share
-needed. The base for the next versions.
+Results: `GNN/data/v2b2/summary.md`, `GNN/models/v2b2/offline_details.md`, `GNN/data/v1d/relabel_summary.md` (a
+move or removal improves its tree in 28.5 % of the tries with v2b2's details against 15.2 % with random ones),
+`GNN/models/v1d_tree/offline_v1d_val.md`, `GNN/results/v2b2_convergence`, `GNN/results/v2b2_validation`. Result
+(4 Dec 2026): the action model trained for chosen details is the biggest step, the better detail model adds a little,
+and with the new action model no share is needed: **`gnn_v2b2` (called `gnn_v2b2_head` there) became GNN v2**.
 
-### GNN v2b2c: GNN v2b2 judged on the full log
+### Rejected candidates
 
-GTM selects on L_f; some runs end with a tree that scores well on L_f but badly on L (F1 down to 0.14). GTM stays as
-it is; both of GNN v2b2's models are trained again on labels judged on L as well (`GNN/judge_on_l.py`): a mutation
-only counts as good when it improves the tree on L_f without losing more than 0.05 on L (otherwise its label is
-min(gain on L_f, gain on L)). Only children with an L_f gain above -0.5 are judged on L (at most 10 per tree or
-mutation; L costs 3-11x as much to evaluate); logs with more than 3,000 variants (BPI Challenge 2018) keep their labels.
+Their results are kept; their scripts, versions and models are in the commit before the tag `gnn-v2` (`git checkout
+gnn-v2~1 -- <path>`).
 
-```bash
-python GNN/run_v2b2c.py --memory-gb 280
-```
-
-The test runs `gnn_v1_fast`, `gnn_v2b2`, `gnn_v2b2c` (v1dc_tree + v2b2c) and its halves `gnn_v2b2c_action` (only the
-action model judged on L) and `gnn_v2b2c_detail` (only the detail model) in one job. Results:
-`GNN/data/*l/summary_l.md` (how often an improvement on L_f is worse on L), `GNN/models/v2b2c/offline_details_l.md`
-and `_lf.md`, `GNN/models/v1dc_tree/offline_v1dl_val.md`, `GNN/results/v2b2c_convergence`, `GNN/results/v2b2c_validation`.
+- **GNN v2a, better data** (4 Dec 2026; `GNN/run_v2a.py`, version `gnn_v2a`, model `v2a`, only on UCloud): GNN
+  v1's model trained on v1's data plus runs recorded with GNN v1 choosing (`record.py --chooser gnn`: the trees a
+  GNN-guided run reaches), longer runs and more seeds on the real logs, the best tree labelled more often, and the
+  swaps of single-child nodes left out of the labels (`dataset.py --graphs f1n`). Better offline (the best trees'
+  top-1 13.1 % against 10.4 %), but slower in GTM (time to 95 % 19.1 s against 16.5 s; BPIC15_2f clearly worse) and
+  the same F1: the offline gate did not predict the online result. Results: `GNN/data/v2a/summary.md`,
+  `GNN/results/v2a_convergence`, `GNN/results/v2a_validation`.
+- **GNN v2b2c, judged on the full log** (4 Dec 2026; `GNN/run_v2b2c.py`, `GNN/judge_on_l.py`, versions `gnn_v2b2c`,
+  `gnn_v2b2c_action`, `gnn_v2b2c_detail`, models `v2b2c` and `v1dc_tree`): both of GNN v2's models trained again on
+  labels judged on L as well: a mutation only counts as good when it improves the tree on L_f without losing more
+  than 0.05 on L (otherwise its label is min(gain on L_f, gain on L)), GTM unchanged. Only 4-10 % of the children
+  that improve on L_f are worse on L, so the labels barely changed: offline the same, in GTM slower early (10 s:
+  -1.5 points, p 0.001), the same F1, and the trees that are good on L_f and poor on L remain. Results:
+  `GNN/data/*l/summary_l.md` (how often an improvement on L_f is worse on L), `GNN/results/v2b2c_offline` (the two
+  models' offline evaluations and training histories), `GNN/results/v2b2c_convergence`,
+  `GNN/results/v2b2c_validation` (which also repeat GNN v2 against GNN v1).

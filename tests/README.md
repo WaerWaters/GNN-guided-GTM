@@ -17,7 +17,7 @@ script for its options.
 | `log_stats/log_stats.py` | Statistics of every event log (benchmark, tuning, validation): cases, events, activities, variants, trace length, how concentrated the variants are, directly-follows pairs, loops, period; table as .md/.tex/.csv and the figure `log_overview.png/.pdf` |
 | `bayesian_optimization/bo_common.py` | Shared code of the scripts above: one GTM run scored on the full log (and the pm4py metrics), core count, CSV helpers. Scoring a final tree after the run uses GTM's big stack like the run itself, so a very deep tree does not end a run's record in a RecursionError. A results file that exists keeps its columns when a script adds new ones |
 | `bayesian_optimization/bench_cores.py` | How many GTM runs a machine can run at the same time without slowing each other down |
-| `test_process_tree.py`, `test_gnn.py` | Unit tests of the process tree, of the GNN-guided mutation's parts in `src/gnn` (allowed actions give valid trees, tree serialization, the chooser, the NumPy model) and of the paper's GTM adapter (`python -m pytest tests`) |
+| `test_process_tree.py`, `test_gnn.py` | Unit tests of the process tree, of the GNN-guided mutation's parts in `src/gnn` (allowed actions give valid trees, tree serialization, the chooser, the NumPy model, the compiled code, GNN v2's detail candidates and detail model) and of the paper's GTM adapter (`python -m pytest tests`) |
 
 A version in `run_validation.py` and `run_convergence.py` is a folder with `best_parameters_bo.csv` (and optionally
 `settings.json`, whose `label` names the version in the tables) and runs with the repository's `src/`. To compare a
@@ -40,7 +40,7 @@ The baseline (`best_parameters.csv`, the code in `src/`) rests on two results of
   first populations with that setting: samples of L or of L_f, repeats replaced or kept. L_f with repeats kept
   (`Lf_dup`) is the current version.
 
-`log_stats/` holds the statistics of the event logs. The results of GNN v1 are in `GNN/results` (see
+`log_stats/` holds the statistics of the event logs. The results of GNN v1 and GNN v2 are in `GNN/results` (see
 [GNN/README.md](../GNN/README.md)).
 
 The experiments that led to this version (the validity fixes against the original GTM, crossover and retries,

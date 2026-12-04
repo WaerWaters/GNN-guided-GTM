@@ -11,6 +11,10 @@ UCloud:
                     with patience 15
     eval_detail     GNN/eval_details.py: v2b2 against v2b and the baselines on v2b_val
     export_detail   GNN/export.py: GNN/models/v2b2/weights.npz
+    record_v1       GNN v1's recordings (GNN/data/v1, v1_val; the run files are not in git): runs whose file is missing
+    record_v1_val   are recorded with v1's settings (GNN/record.py: random mutations, seeds from 1000; validation: dense
+                    labels every 5th generation, 600 s); with all files there, nothing is recorded. Without any, ~13
+                    CPU-hours (~20-30 min on 48 vCPUs) + ~20 min
     relabel         GNN/relabel_details.py: GNN v1's recordings (GNN/data/v1, v1_val) with every move and removal
                     labelled with v2b2's details (3 tries each, as GTM draws them) -> GNN/data/v1d, v1d_val
     graphs          GNN/dataset.py for v1d and v1d_val (graphs f1, as GNN v1)
@@ -27,8 +31,8 @@ UCloud:
 The benchmark logs are not used (they are the test set: only for the final GNN v2).
 
 Needs: Numba, PyTorch and scikit-learn; GNN/models/v1_tree (weights.npz and model.pt) and GNN/models/v2b (weights.npz);
-GNN v1's recordings GNN/data/v1/runs and GNN/data/v1_val/runs (made again in GNN/run_v2a.py) and GNN v2b's detail
-recordings GNN/data/v2b and v2b_val (GNN/run_v2b.py); the version folders; the training and validation logs. Every
+GNN v2b's detail recordings GNN/data/v2b and v2b_val (GNN/run_v2b.py); the version folders; the training and
+validation logs. Every
 step is resumable; finished steps are skipped (the trainings: when the model.pt exists; --retrain to train again).
 --steps runs only some steps; --dry-run prints the commands.
 
@@ -43,8 +47,10 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
-STEPS = ["record", "samples", "train_detail", "eval_detail", "export_detail", "relabel", "graphs", "train_head",
-         "eval_head", "export_head", "convergence", "validation"]
+STEPS = ["record", "samples", "train_detail", "eval_detail", "export_detail", "record_v1", "record_v1_val", "relabel",
+         "graphs", "train_head", "eval_head", "export_head", "convergence", "validation"]
+# GNN v1's recordings, as they were made (GNN/README.md, phases 2 and 3): record.py's defaults; validation denser
+V1_RECORD = {"v1": [], "v1_val": ["--set", "validation", "--dense-every", "5", "--dense-seconds", "600"]}
 VAL_LOGS = ["BPIC15_1f", "BPIC15_2f", "BPIC15_4f", "BPIC15_5f", "Receipt", "HospBilling"]
 VERSIONS = ["gnn_v1_fast", "gnn_v2b_share30", "gnn_v2b2_s30", "gnn_v2b2_s50", "gnn_v2b2_s70", "gnn_v2b2",
             "gnn_v2b2_head_s30"]
@@ -124,10 +130,12 @@ def main():
                                                                                    ".npz")):
                 problems.append(f"missing GNN/data/{d} (GNN v2b's detail recordings, GNN/run_v2b.py)")
     if "relabel" in steps:
-        for d in ("v1", "v1_val"):
-            if not has_files(f"GNN/data/{d}/runs", ".jsonl.gz"):
-                problems.append(f"missing GNN/data/{d}/runs (GNN v1's recordings; GNN/run_v2a.py --steps record_v1 "
-                                f"record_v1_val records them again)")
+        for d in V1_RECORD:
+            if f"record_{d}" not in steps and not has_files(f"GNN/data/{d}/runs", ".jsonl.gz"):
+                problems.append(f"missing GNN/data/{d}/runs (GNN v1's recordings; the step record_{d} records them)")
+    if steps & {"record_v1", "record_v1_val"} and not exists("GNN", "GNN_training", "event_logs", "training",
+                                                               "logs.csv"):
+        problems.append("missing the training logs (GNN/GNN_training/event_logs/training/logs.csv)")
     if steps & {"convergence", "validation"}:
         for v in VERSIONS:
             if not exists("GNN", "versions", v, "best_parameters_bo.csv"):
@@ -157,6 +165,10 @@ def main():
     if steps & {"relabel", "convergence", "validation"} and not exists("GNN", "models", "v2b2", "weights.npz") \
             and not args.dry_run:
         sys.exit("missing GNN/models/v2b2/weights.npz: run the export_detail step first")
+    for d, extra in V1_RECORD.items():
+        if f"record_{d}" in steps:
+            run([py, "GNN/record.py", "--dataset", d] + extra + mem + workers,
+                f"GNN v1's recording {d} (only the runs whose file is missing)")
     if "relabel" in steps:
         for src, dst in (("v1", "v1d"), ("v1_val", "v1d_val")):
             run([py, "GNN/relabel_details.py", "--source", src, "--dataset", dst, "--detail-model",

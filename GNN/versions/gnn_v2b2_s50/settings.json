@@ -1,4 +1,4 @@
 {
  "label": "baseline hyperparameters + GNN v1's actions, details by v2b2, 50 % moves/removals",
- "note": "as gnn_v2b2_s30 with 50 % of the draws restricted to moves and removals Made by GNN/run_v2b2.py."
+ "note": "as gnn_v2b2_s30 with 50 % of the draws restricted to moves and removals. Made by GNN/run_v2b2.py."
 }

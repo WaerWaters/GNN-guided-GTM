@@ -20,6 +20,7 @@ Logs as GNN/record.py (--set training: the tuning and real logs with --seeds-rea
 Discovery Contest logs per year, --synthetic synthetic logs; --set validation: the 6 validation logs with
 --seeds-validation seeds); seeds from --seed-start (4000: no overlap with the earlier recordings or the benchmark).
 Resumable: runs whose file exists are skipped. --summary-only rebuilds runs.csv and summary.md.
+As in record.py, a dataset folder from git (runs.csv and summary.md, no run files) keeps them as *_earlier first.
 
 A run that is still busy --grace-seconds after its budget (run + labels) is stopped: one evaluation can take much
 longer than the others, and the deadline is only checked between evaluations. Its file keeps the mutations labelled
@@ -451,6 +452,7 @@ def main():
     if args.summary_only:
         summarize(out_dir)
         return
+    R.keep_earlier(out_dir, "details")
     import bo_common as C
     import run_validation as V
     if not os.path.exists(args.gnn_model):

@@ -1,4 +1,4 @@
 {
  "label": "baseline hyperparameters + action model v1d_tree, details by v2b2, 30 % moves/removals",
- "note": "as gnn_v2b2_head with 30 % of the draws restricted to moves and removals Made by GNN/run_v2b2.py."
+ "note": "as gnn_v2b2 (called gnn_v2b2_head in the first results) with 30 % of the draws restricted to moves and removals. Made by GNN/run_v2b2.py."
 }

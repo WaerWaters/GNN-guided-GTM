@@ -1,4 +1,0 @@
-{
- "label": "baseline hyperparameters + GNN v2a (on-policy data, no-op swaps out of the labels)",
- "note": "GNN v2a: the v1_tree model trained again on v1's data plus runs recorded with GNN v1 choosing (GNN/data/v2a), graphs f1n; made by GNN/run_v2a.py"
-}

@@ -1,9 +1,9 @@
 # 🧬 GNN-guided GTM
 
 Our version of the **Genetic Tree Miner (GTM)**, a genetic algorithm that discovers a process tree (and its Petri
-net) from an event log, and **GNN v1**, a graph neural network that chooses GTM's mutations instead of picking them
-at random. Both are part of a master thesis on guiding GTM's mutations with a graph neural network; this state of
-the repository is the checkpoint `gnn-v1` (see [Checkpoints](#-checkpoints)).
+net) from an event log, and **GNN v1** and **GNN v2**, graph neural networks that choose GTM's mutations instead of
+picking them at random. All are part of a master thesis on guiding GTM's mutations with a graph neural network; this
+state of the repository is the checkpoint `gnn-v2` (see [Checkpoints](#-checkpoints)).
 
 The code builds on the original GTM of Axelsen, Kowalski, Nygård and Srba,
 [*GTM: An Enhanced Genetic Algorithm for Process Discovery*](https://github.com/jaxels20/genetic-tree-miner)
@@ -28,7 +28,7 @@ The code builds on the original GTM of Axelsen, Kowalski, Nygård and Srba,
 ## 📂 Project structure
 
 ```
-├── GTM.py                    # command line entry point (--gnn: the GNN chooses the mutations)
+├── GTM.py                    # command line entry point (--gnn, --gnn_details: the GNN chooses the mutations)
 ├── best_parameters.csv       # the hyperparameters GTM.py uses
 ├── requirements.txt
 ├── src/                      # the algorithm
@@ -37,8 +37,8 @@ The code builds on the original GTM of Axelsen, Kowalski, Nygård and Srba,
 │   ├── Mutator.py            # one generation: elite and random trees, tournaments, crossover, mutations
 │   ├── RandomTreeGenerator.py, Objective.py, ProcessTree.py, PetriNet.py, EventLog.py, ...
 │   ├── FastTokenBasedReplay/     # C++ token-based replay (fitness and precision), installed with pip
-│   └── gnn/                  # GNN-guided mutations: actions, input graph, NumPy forward pass, choosers, recorder
-├── GNN/                      # the GNN: training pipeline, GNN v1 (models/v1_tree), versions, results (GNN/README.md)
+│   └── gnn/                  # GNN-guided mutations: actions, details, input graph, forward pass, choosers, recorder
+├── GNN/                      # the GNN: training pipeline, models of GNN v1 and v2, versions, results (GNN/README.md)
 │   └── GNN_training/event_logs/  # event logs (not in git; see Datasets)
 └── tests/                    # tuning, benchmark and convergence scripts, the GTM paper's code, unit tests
 ```
@@ -85,6 +85,15 @@ GNN v1's 0.1 and 0.1):
 python GTM.py --log_path path/to/log.xes --output_path model.pnml --gnn GNN/models/v1_tree/weights.npz
 ```
 
+With GNN v2 (its action model, and its detail model for the details of moves and removals; both with temperature
+and exploration share 0.1 by default). Numba (in `requirements.txt`) compiles the GNN code; without it the same
+choices run in plain NumPy, slower:
+
+```bash
+python GTM.py --log_path path/to/log.xes --output_path model.pnml --gnn GNN/models/v1d_tree/weights.npz \
+    --gnn_details GNN/models/v2b2/weights.npz
+```
+
 ## 🧠 GNN v1
 
 GTM picks every mutation (its type and place) at random. GNN v1 reads the tree that is about to be mutated together
@@ -103,6 +112,25 @@ them a validation or benchmark log). Results on the 10 benchmark logs, 22 seeds 
   (`GNN/versions/gnn_tree_t01`).
 
 Details: [GNN/README.md](GNN/README.md).
+
+## 🧠 GNN v2
+
+GNN v1 chooses a mutation's type and place, but a move's or a removal's details (where the block goes, at which
+position, in which shape) stay random, and on the trees GTM gets stuck on those details are what matters: at the last
+generation a fully chosen mutation improves 64 % of the best trees, today's random details 7 %
+(`GNN/results/headroom`). GNN v2 (`GNN/versions/gnn_v2b2`) adds a **detail model** (`GNN/models/v2b2`) that chooses
+them, and an **action model** (`GNN/models/v1d_tree`, GNN v1's model and recipe) trained on labels with those
+chosen details. Both were trained on training logs only and chosen on the validation logs. Against GNN v1 on the 6
+validation logs (22 seeds, paired by log and seed):
+
+- **It converges faster still**: 95 % of a run's improvement in 8.5 s instead of 14.9 s, +3.7 objective points at
+  10 s, +0.5 at 60 s (`GNN/results/v2b2_convergence`).
+- **Slightly better models**: F1 +0.008 (p 0.001) with the stagnation stop, F1 >= 0.95 in 95 % of the runs instead
+  of 82 %, and the runs stop sooner (`GNN/results/v2b2_validation`).
+- Two candidates were rejected: more data for GNN v1's model (v2a: better offline, slower in GTM) and labels judged on
+  the full log instead of the filtered one (v2b2c: no gain). GNN v2 has not been run on the benchmark logs yet.
+
+Details: [GNN/README.md](GNN/README.md#gnn-v2).
 
 ## ⚙️ Hyperparameters
 
@@ -150,12 +178,14 @@ published code, the event-log statistics and the unit tests (`python -m pytest t
 
 | Tag / commit | State |
 |---|---|
-| `gnn-v1` | This state: the baseline GTM and GNN v1, with the results they rest on; earlier experiments removed from the tree |
-| `gnn-v1~1` | The same work before the cleanup: every experiment as it was run (phase 4 versions, both failed tunings with the GNN, the seed repeats of the models, all earlier result folders) |
+| `gnn-v2` | This state: the baseline GTM, GNN v1 and GNN v2, with every result of GNN v2's tests; the rejected candidates' code removed from the tree |
+| `gnn-v2~1` | The GNN v2 work before the cleanup: every script, version and model as it was run (GNN v2a, GNN v2b2c) |
+| `gnn-v1` | The baseline GTM and GNN v1, with the results they rest on; earlier experiments removed from the tree |
+| `gnn-v1~1` | The GNN v1 work before its cleanup: every experiment as it was run (phase 4 versions, both failed tunings with the GNN, the seed repeats of the models, all earlier result folders) |
 | `84d15d2` | The final baseline GTM, before the GNN |
 | `b7ef616` | The previous baseline (A_ext) |
 
-`git checkout gnn-v1~1 -- <path>` brings back a removed file or folder.
+`git checkout gnn-v2~1 -- <path>` (or `gnn-v1~1`) brings back a removed file or folder.
 
 ## 📊 Datasets
 
