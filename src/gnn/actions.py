@@ -101,6 +101,7 @@ def allowed_actions(tree: ProcessTree) -> List[Action]:
 
 # --------------------------------------------------------------------------- applying a mutation (in place)
 def operator_swap(tree: ProcessTree, swap_node: ProcessTree, operator: Optional[Operator] = None) -> ProcessTree:
+    """GTM's operator swap (the children are shuffled)."""
     non_tau_children, taus = [], []
     for child in swap_node.children:
         (taus if is_tau(child) else non_tau_children).append(child)

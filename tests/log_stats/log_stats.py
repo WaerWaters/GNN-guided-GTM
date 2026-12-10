@@ -20,7 +20,7 @@ Per log:
 Outputs (--out-dir, default tests/log_stats):
     log_stats.csv            one row per log (also the cache: logs already in it are not read again)
     log_stats.md / .tex      the table (the .tex needs booktabs)
-    log_overview.png / .pdf  cases against variants, and per log trace length, variants per case and activities
+    log_overview.png         cases against variants, and per log trace length, variants per case and activities
 
 Usage (from the repository root):
     python tests/log_stats/log_stats.py
@@ -290,8 +290,7 @@ def figures(rows, out_dir):
     fig.legend(handles=handles, loc="upper center", ncol=3, frameon=False, fontsize=9, bbox_to_anchor=(0.5, 1.0))
     fig.text(0.01, 0.005, "* one of the GTM paper's 3 tuning logs", fontsize=7.5, color="#666666")
     fig.subplots_adjust(left=0.06, right=0.99, top=0.9, bottom=0.08)
-    for ext in ("png", "pdf"):
-        fig.savefig(os.path.join(out_dir, f"log_overview.{ext}"), dpi=200)
+    fig.savefig(os.path.join(out_dir, "log_overview.png"), dpi=200)
     plt.close(fig)
 
 
@@ -332,7 +331,7 @@ def main():
     if rows:
         table(rows, args.out_dir)
         figures(rows, args.out_dir)
-        print(f"wrote log_stats.csv/.md/.tex and log_overview.png/.pdf in {args.out_dir}")
+        print(f"wrote log_stats.csv/.md/.tex and log_overview.png in {args.out_dir}")
 
 
 if __name__ == "__main__":

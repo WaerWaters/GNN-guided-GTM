@@ -4,6 +4,7 @@ That the random chooser keeps GTM's runs unchanged was checked when it was writt
 in every generation and the same final tree as the code before, with and without a recorder, on 2013-cp, 2013-op,
 2020-ptc and 2020-rfp, seeds 0 and 1); that needs the event logs, so it is not repeated here.
 """
+import os
 import random
 import unittest
 
@@ -228,6 +229,27 @@ class FastPathTests(unittest.TestCase):
             self.assertEqual(r.shape, g.shape)
             self.assertLess(float(np.abs(r - g).max()), 1e-4)
 
+    def test_same_scores_at_other_model_sizes(self):
+        # GNN/run_size.py: models smaller and bigger than 48 x 4 run through the same compiled forward pass
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("PyTorch is not installed (only needed for training)")
+        import os
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "GNN"))
+        from model import GNN
+        graphs = [build_graph(tree_to_value(t, self.index), self.ctx, 70.0, i % 2 == 0)
+                  for i, t in enumerate(random_trees(10, seed=14))]
+        for hidden, layers in ((16, 2), (32, 3), (96, 4), (64, 6)):
+            torch.manual_seed(hidden + layers)
+            net = GNN(hidden=hidden, layers=layers, use_activities=False).eval()
+            model = GNNModel({k: v.detach().numpy() for k, v in net.state_dict().items()}, {"model": net.config})
+            ref, got = self._both(lambda: model.score(graphs, self.ctx))
+            for r, g in zip(ref, got):
+                self.assertEqual(r.shape, g.shape)
+                self.assertLess(float(np.abs(r - g).max()), 1e-4, f"{hidden} x {layers}")
+
     def test_same_draws(self):
         from src.gnn.chooser import GNNChooser
         rng = np.random.default_rng(1)
@@ -340,29 +362,20 @@ class ChooserTests(unittest.TestCase):
             GNNChooser("unused.npz", tau=0.0, eps=0.1)
 
     def test_chooser_columns(self):
-        """A settings row's chooser columns: eps 0 stays 0, an empty column gives the default; the tuning's space
-        parameters become such a row."""
-        import os
-        import sys
+        """A settings row's chooser columns: eps 0 stays 0, an empty column gives the default; a removed option may
+        only appear with its default value (src/utils.REMOVED_SETTINGS)."""
         from src.utils import chooser_from_row
         row = {"chooser": "gnn", "gnn_model": "GNN/models/v1_tree/weights.npz", "gnn_tau": 0.05, "gnn_eps": 0.0}
         c = chooser_from_row(row)
-        self.assertEqual((c.tau, c.eps, c.scope), (0.05, 0.0, "all"))
+        self.assertEqual((c.tau, c.eps), (0.05, 0.0))
         c = chooser_from_row(dict(row, gnn_tau="", gnn_eps="0"))
         self.assertEqual((c.tau, c.eps), (0.1, 0.0))
         self.assertIsNone(chooser_from_row({"chooser": ""}))
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "smac"))
-        import smac_common as S
-        p = {"population_size": 41, "elite_share": 0.2, "random_share": 0.0, "tournament_share": 0.87,
-             "tournament_mutation_rate": 0.75, "crossover_probability": 0.64, "log_filtering": 0.0016,
-             "coverage": 0.98, "min_support": 0.0048, "activity_floor": 0.058, "gnn_tau": 0.123456, "gnn_eps": 0.0}
-        fixed = {"chooser": "gnn", "gnn_model": "GNN/models/v1_tree/weights.npz", "gnn_scope": "all"}
-        best = S.as_best_parameters(p, fixed)
-        self.assertEqual([k for k in best if k in S.CHOOSER_COLS], S.CHOOSER_COLS)
-        self.assertEqual((best["gnn_tau"], best["gnn_eps"]), (0.1235, 0.0))
-        self.assertEqual(S.param_cols(fixed, list(p))[-5:], S.CHOOSER_COLS)
-        self.assertEqual(S.param_cols({}, list(S.SPACE)), S.PARAM_COLS)
-        self.assertNotIn("chooser", S.as_best_parameters({k: v for k, v in p.items() if not k.startswith("gnn")}))
+        self.assertIsNotNone(chooser_from_row(dict(row, gnn_scope="all", gnn_detail_joint="")))
+        for key, value in (("gnn_scope", "best_parent"), ("gnn_detail_joint", "1"), ("local_search", "stuck"),
+                           ("mutations", "all"), ("type_choice", "thompson"), ("gnn_stuck_after", "10")):
+            with self.assertRaises(ValueError):
+                chooser_from_row(dict(row, **{key: value}))
 
 
 class DetailTests(unittest.TestCase):
@@ -387,19 +400,15 @@ class DetailTests(unittest.TestCase):
                 if a.kind in ("leaf_addition", "subtree_removal")]
 
     def test_every_detail_gives_a_valid_tree(self):
-        """Every candidate gives a strictly valid tree with all activities, and the candidates give the same models
-        as GNN/headroom.py's full moves and removals (which also try the equivalent places). A few candidates can
-        still give the tree back: a move into a nested operator of the same kind (SEQ(a, SEQ(b, c)) = SEQ(a, b, c))."""
-        import os
-        import sys
+        """Every candidate gives a strictly valid tree with all activities, and most give a new model. (When the
+        details were built, the candidates were also checked to give the same models as every full move and removal
+        of GNN v2's headroom measurement, GNN/headroom.py, now in the git history.) A few candidates can still
+        give the tree back: a move into a nested operator of the same kind (SEQ(a, SEQ(b, c)) = SEQ(a, b, c))."""
         from src.gnn import details
         from src.gnn.graph import structure_graph
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "GNN"))
-        import headroom
         for tree in self.trees:
             g = structure_graph(tree_to_value(tree, self.index))
             original = canonical(tree)
-            full = headroom.full_candidates(tree, random.Random(0))
             for node, kind in self._sources(tree):
                 removal = kind == "subtree_removal"
                 target, position, shape = details.candidates(g, node, removal)
@@ -410,9 +419,8 @@ class DetailTests(unittest.TestCase):
                                           detail=(int(t), int(p), int(sh)))
                     self.assertTrue(child.is_strictly_valid(ACTIVITIES))
                     children.add(canonical(child))
-                name = "removal" if removal else "move"
-                theirs = {canonical(headroom.apply_full(tree, c)) for c in full if c[0] == name and c[1] == node}
-                self.assertEqual(children - {original}, theirs - {original})
+                if len(target):
+                    self.assertTrue(children - {original})
 
     def test_features(self):
         from src.gnn import details
@@ -537,6 +545,243 @@ class DetailTests(unittest.TestCase):
         self.assertEqual((c.detail_path, c.detail_share), (None, 0.0))
 
 
+class V3aTests(unittest.TestCase):
+    """The final choice on the full log (GeneticAlgorithm final_selection "full"; GNN v3a's idea A)."""
+
+    def test_final_candidates(self):
+        from src.GeneticAlgorithm import final_candidates
+        self.assertEqual(final_candidates(0), [])
+        self.assertEqual(final_candidates(1), [0])
+        self.assertEqual(final_candidates(14), [13, 12, 11, 10, 8, 5, 0])
+        self.assertEqual(final_candidates(100), [99, 98, 97, 96, 94, 91, 86, 78, 65, 44, 10, 0])
+
+    def test_final_choice_on_the_full_log(self):
+        """final_selection full returns the champion that is best on the full log among those it judged (the newest
+        always), records its choice, and keeps to the time limit."""
+        import time
+        from src.EventLog import EventLog
+        from src.GeneticAlgorithm import GeneticAlgorithm
+        from src.SupressPrints import SuppressPrints
+        from src.utils import build_hyperparameters
+        rng = random.Random(2)
+        traces = ["".join(rng.choice("abcdefg") for _ in range(rng.randint(3, 8))) for _ in range(300)]
+        log = EventLog.from_trace_list(traces)
+        random.seed(2)
+        hp = build_hyperparameters(20, 4, 0, 10, 0.75, 0.6, 0.05, 0.9, 0.01, 0.05, final_selection="full")
+        self.assertEqual(hp["final_selection"], "full")
+        ga = GeneticAlgorithm()
+        t = time.time()
+        with SuppressPrints():
+            best = ga.run(eventlog=log, stagnation_limit=None, time_limit=3, **hp)
+        self.assertLess(time.time() - t, 3.5)
+        choice = ga.final_choice
+        self.assertIsNotNone(choice)
+        self.assertIs(best, ga.champions[choice["index"]])
+        self.assertGreaterEqual(choice["judged"], 1)
+        self.assertGreaterEqual(choice["gain"], 0)
+        judge = GeneticAlgorithm._full_log_objective(hp["objective"], log)
+        self.assertGreaterEqual(judge.fitness(best) + 1e-9, judge.fitness(ga.champions[-1]))
+        self.assertAlmostEqual(ga.final_reserve, 0.075)  # 2.5 % of 3 s
+        self.assertLess(choice["seconds"], 0.075 + 0.5)
+        # without it: GTM as it was (the best tree on the filtered log)
+        hp = build_hyperparameters(20, 4, 0, 10, 0.75, 0.6, 0.05, 0.9, 0.01, 0.05)
+        ga = GeneticAlgorithm()
+        with SuppressPrints():
+            best = ga.run(eventlog=log, stagnation_limit=None, time_limit=2, **hp)
+        self.assertIsNone(ga.final_choice)
+        self.assertIs(best, ga.best_tree)
+
+    def test_budgeted_final_check(self):
+        """The budgeted final choice judges the newest first and stops when the budget is used (a started judgement
+        is finished), and judges nothing when the setup took more than half the budget; the lean replay log gives
+        the same scores."""
+        from src.GeneticAlgorithm import judged_within, final_candidates
+        order = final_candidates(30)            # 29, 28, 27, 26, 24, 21, 16, 8, 0
+        sec = {i: 0.3 for i in range(30)}
+        self.assertEqual(judged_within(order, 0.1, sec, 1.5), [29, 28, 27, 26, 24])   # 0.1 + 5 x 0.3 >= 1.5
+        self.assertEqual(judged_within(order, 0.8, sec, 1.5), [])                       # setup > half the budget
+        self.assertEqual(judged_within(order, 0.1, {i: 3.0 for i in range(30)}, 1.5), [29])
+        self.assertEqual(judged_within(order, 5.0, sec, None), order)
+        from src.EventLog import EventLog
+        from src.Objective import Objective
+        from src.GeneticAlgorithm import GeneticAlgorithm
+        from src.SupressPrints import SuppressPrints
+        from src.utils import build_hyperparameters
+        rng = random.Random(4)
+        log = EventLog.from_trace_list(["".join(rng.choice("abcdef") for _ in range(rng.randint(2, 7)))
+                                        for _ in range(200)])
+        random.seed(4)
+        hp = build_hyperparameters(20, 4, 0, 10, 0.75, 0.6, 0.05, 0.9, 0.01, 0.05)
+        ga = GeneticAlgorithm()
+        with SuppressPrints():
+            tree = ga.run(eventlog=log, stagnation_limit=None, time_limit=1, **hp)
+        lean = GeneticAlgorithm._full_log_objective(hp["objective"], log, lean=True)
+        plain = GeneticAlgorithm._full_log_objective(hp["objective"], log)
+        self.assertEqual(lean.fitness(tree), plain.fitness(tree))
+
+    def test_columns(self):
+        from src.utils import hyperparameters_from_row
+        row = {"population_size": "41", "elite_count": "8", "random_count": "0", "tournament_size": "36",
+               "tournament_mutation_rate": "0.75", "crossover_probability": "0.6", "log_filtering": "0.002",
+               "coverage": "0.98", "min_support": "0.005", "activity_floor": "0.06", "chooser": "gnn",
+               "gnn_model": "GNN/models/v1_tree/weights.npz", "gnn_detail_model": "uniform",
+               "final_selection": "full"}
+        args = hyperparameters_from_row(row)
+        self.assertEqual(args["final_selection"], "full")
+        args = hyperparameters_from_row(dict(row, final_selection="filtered"))
+        self.assertIsNone(args["final_selection"])
+        for wrong in ("best", "full_reserve"):   # full_reserve: the first version, removed
+            with self.assertRaises(ValueError):
+                hyperparameters_from_row(dict(row, final_selection=wrong))
+
+
+class V3cTests(unittest.TestCase):
+    """The number of mutations of a mutated child (src/MutationCount.py; GNN v3: two)."""
+
+    def test_setting(self):
+        from src.MutationCount import MutationCount
+        for value in (None, "", "1", 1):
+            self.assertIsNone(MutationCount.from_setting(value))
+        self.assertEqual(MutationCount.from_setting("2").draw(), 2)
+        for wrong in ("many", "thompson", "adaptive"):   # the adaptive counts were removed
+            with self.assertRaises(ValueError):
+                MutationCount.from_setting(wrong)
+
+    def test_counts(self):
+        """The statistics: children made, of them evaluated, of those better than their best parent by > 0.05."""
+        from src.MutationCount import MutationCount
+
+        class Child:
+            def __init__(self, f):
+                self.f = f
+
+            def get_fitness(self):
+                return self.f
+
+        count = MutationCount(2)
+        for _ in range(4):
+            count.draw()
+        for f in (1.0, 0.54, None):
+            count.track(Child(f), 2, 0.5)
+        count.new_generation()
+        self.assertEqual(count.summary(), {"children_k2": 4, "evaluated_k2": 2, "improved_k2": 1})
+
+    def test_children_get_k_mutations(self):
+        """With a fixed count every mutated child gets that many chooser decisions (the unbatched and the batched
+        loop), the run is valid, and a recorder cannot be used with it."""
+        from src.EventLog import EventLog
+        from src.GeneticAlgorithm import GeneticAlgorithm
+        from src.Mutator import TournamentMutator
+        from src.MutationCount import MutationCount
+        from src.SupressPrints import SuppressPrints
+        from src.gnn.chooser import ControlChooser, RandomChooser
+        from src.utils import build_hyperparameters
+        rng = random.Random(5)
+        log = EventLog.from_trace_list(["".join(rng.choice("abcdef") for _ in range(rng.randint(3, 7)))
+                                        for _ in range(150)])
+        activities = sorted(log.unique_activities())
+        for chooser in (RandomChooser(), ControlChooser(weighting="uniform")):
+            calls = {"n": 0}
+            if chooser.batched:
+                original = chooser.choose_batch
+
+                def counted(trees, *a, _o=original):
+                    calls["n"] += len(trees)
+                    return _o(trees, *a)
+                chooser.choose_batch = counted
+            else:
+                original = chooser.choose
+
+                def counted(tree, _o=original):
+                    calls["n"] += 1
+                    return _o(tree)
+                chooser.choose = counted
+            random.seed(6)
+            hp = build_hyperparameters(20, 4, 0, 10, 0.75, 0.6, 0.05, 0.98, 0.0, 0.05, chooser=chooser,
+                                       mutation_count="3")
+            ga = GeneticAlgorithm()
+            with SuppressPrints():
+                best = ga.run(eventlog=log, stagnation_limit=None, time_limit=2, **hp)
+            self.assertTrue(best.is_strictly_valid(activities))
+            s = hp["mutator"].mutation_count.summary()
+            self.assertEqual(set(s), {"children_k3", "evaluated_k3", "improved_k3"})
+            self.assertGreater(s["children_k3"], 0)
+            self.assertEqual(calls["n"], 3 * s["children_k3"], type(chooser).__name__)
+        with self.assertRaises(ValueError):
+            TournamentMutator(4, 0, 10, 0.75, 0.6, recorder=object(), mutation_count=MutationCount(2))
+
+    def test_column(self):
+        from src.utils import hyperparameters_from_row
+        row = {"population_size": "41", "elite_count": "8", "random_count": "0", "tournament_size": "36",
+               "tournament_mutation_rate": "0.75", "crossover_probability": "0.6", "log_filtering": "0.002",
+               "coverage": "0.98", "min_support": "0.005", "activity_floor": "0.06"}
+        from src.utils import build_hyperparameters
+        self.assertIsNone(build_hyperparameters(**hyperparameters_from_row(row))["mutator"].mutation_count)
+        hp = build_hyperparameters(**hyperparameters_from_row(dict(row, mutation_count="2")))
+        self.assertEqual(hp["mutator"].mutation_count.fixed, 2)
+
+
+class V3dTests(unittest.TestCase):
+    """GNN v3d: other models choose a child's second and later mutations (the step chooser of src/Mutator.py)."""
+
+    def test_step_chooser_chooses_the_later_mutations(self):
+        """With always three mutations the chooser makes each child's first choice and the step chooser the other
+        two; their statistics add up; a step chooser needs a mutation count and a batched chooser."""
+        from src.EventLog import EventLog
+        from src.GeneticAlgorithm import GeneticAlgorithm
+        from src.Mutator import TournamentMutator
+        from src.MutationCount import MutationCount
+        from src.SupressPrints import SuppressPrints
+        from src.gnn.chooser import ControlChooser, RandomChooser
+        from src.utils import build_hyperparameters
+        rng = random.Random(7)
+        log = EventLog.from_trace_list(["".join(rng.choice("abcdef") for _ in range(rng.randint(3, 7)))
+                                        for _ in range(150)])
+        activities = sorted(log.unique_activities())
+        first, step = ControlChooser(weighting="uniform"), ControlChooser(weighting="type")
+        calls = {"first": 0, "step": 0}
+        for name, chooser in (("first", first), ("step", step)):
+            def counted(trees, *a, _o=chooser.choose_batch, _n=name):
+                calls[_n] += len(trees)
+                return _o(trees, *a)
+            chooser.choose_batch = counted
+        random.seed(8)
+        hp = build_hyperparameters(20, 4, 0, 10, 0.75, 0.6, 0.05, 0.98, 0.0, 0.05, chooser=first, mutation_count="3",
+                                   step_chooser=step)
+        ga = GeneticAlgorithm()
+        with SuppressPrints():
+            best = ga.run(eventlog=log, stagnation_limit=None, time_limit=2, **hp)
+        self.assertTrue(best.is_strictly_valid(activities))
+        children = hp["mutator"].mutation_count.summary()["children_k3"]
+        self.assertGreater(children, 0)
+        self.assertEqual(calls["first"], children)
+        self.assertEqual(calls["step"], 2 * children)
+        s = hp["mutator"].gnn_summary()
+        self.assertEqual(s["trees"], first.summary()["trees"] + step.summary()["trees"])
+        with self.assertRaises(ValueError):
+            TournamentMutator(4, 0, 10, 0.75, 0.6, chooser=ControlChooser(), step_chooser=ControlChooser())
+        with self.assertRaises(ValueError):
+            TournamentMutator(4, 0, 10, 0.75, 0.6, chooser=RandomChooser(), step_chooser=ControlChooser(),
+                              mutation_count=MutationCount(2))
+
+    def test_columns(self):
+        """gnn_step_model gives the step chooser, with the row's tau and eps and, by default, its detail model."""
+        from src.utils import build_hyperparameters, hyperparameters_from_row
+        row = {"population_size": "41", "elite_count": "8", "random_count": "0", "tournament_size": "36",
+               "tournament_mutation_rate": "0.75", "crossover_probability": "0.6", "log_filtering": "0.002",
+               "coverage": "0.98", "min_support": "0.005", "activity_floor": "0.06", "chooser": "gnn",
+               "gnn_model": "GNN/models/v1d_tree/weights.npz", "gnn_tau": "0.2", "gnn_eps": "0.1",
+               "gnn_detail_model": "GNN/models/v2b2/weights.npz", "mutation_count": "2"}
+        self.assertIsNone(build_hyperparameters(**hyperparameters_from_row(row))["mutator"].step_chooser)
+        hp = build_hyperparameters(**hyperparameters_from_row(dict(row, gnn_step_model="GNN/models/v1d_tree/weights.npz")))
+        step = hp["mutator"].step_chooser
+        self.assertEqual((step.tau, step.eps), (0.2, 0.1))
+        self.assertTrue(step.detail_path.endswith(os.path.join("v2b2", "weights.npz")))
+        hp = build_hyperparameters(**hyperparameters_from_row(dict(row, gnn_step_model="GNN/models/v1d_tree/weights.npz",
+                                                                   gnn_step_detail_model="uniform")))
+        self.assertEqual(hp["mutator"].step_chooser.detail_path, "uniform")
+
+
 class DeepTreeTests(unittest.TestCase):
     def test_scoring_a_deep_tree_after_the_run(self):
         """A tree thousands of levels deep (GTM has no size limit) is scored with GTM's big stack after the run;
@@ -568,23 +813,37 @@ class DeepTreeTests(unittest.TestCase):
 
 
 class OriginalGTMTests(unittest.TestCase):
-    def test_original_runs_with_and_without_the_gnn(self):
-        """The GTM paper's published code (tests/original_gtm) runs on our event log, with its random mutations and with
-        the GNN choosing them; its best tree converts to ours with every activity."""
-        import csv
+    def _original(self):
         import os
         import sys
-        import numpy as np
-        from src.EventLog import EventLog
-        from src.SupressPrints import SuppressPrints
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         sys.path.insert(0, os.path.join(root, "tests", "original_gtm"))
         import original
+        return root, original
+
+    def test_original_runs_with_and_without_the_gnn(self):
+        """The GTM paper's published code (tests/original_gtm) runs on our event log, with its random mutations, with
+        the GNN choosing them, and with GNN v3 (details, two mutations, the second-step models); its best tree
+        converts to ours with every activity."""
+        import csv
+        import os
+        import numpy as np
+        from src.EventLog import EventLog
+        from src.SupressPrints import SuppressPrints
+        root, original = self._original()
         log = EventLog.from_trace_list(["abcd", "acbd", "abcbcd", "ad"] * 10)
-        for version in ("original", "original_gnn"):
+        rows = {}
+        for version in ("original", "original_gnn_v3"):
             with open(os.path.join(root, "GNN", "versions", version, "best_parameters_bo.csv")) as fh:
-                settings = next(csv.DictReader(fh))
-            if version == "original_gnn" and not os.path.exists(os.path.join(root, settings["gnn_model"])):
+                rows[version] = next(csv.DictReader(fh))
+        # the GNN's action model alone (as GNN v1 chose them): GNN v3's row without its details, count and step models
+        rows["original_gnn"] = {k: v for k, v in rows["original_gnn_v3"].items()
+                                if k not in ("gnn_detail_model", "mutation_count", "gnn_step_model",
+                                             "gnn_step_detail_model")}
+        for version, settings in rows.items():
+            models = [settings.get(k) for k in ("gnn_model", "gnn_detail_model", "gnn_step_model",
+                                                "gnn_step_detail_model") if settings.get(k)]
+            if any(not os.path.exists(os.path.join(root, m)) for m in models):
                 continue
             random.seed(0)
             np.random.seed(0)
@@ -595,9 +854,67 @@ class OriginalGTMTests(unittest.TestCase):
             self.assertEqual(str(tree), str(best))
             self.assertEqual(sorted(tree.get_all_activities()), list("abcd"))
             self.assertGreater(len(ga.monitor.generations), 1)
-            if version == "original_gnn":
-                self.assertGreater(hp["mutator"].chooser.summary()["calls"], 0)
-                self.assertEqual(hp["mutator"].chooser.summary()["fallbacks"], 0)
+            mutator = hp["mutator"]
+            if version != "original":
+                self.assertGreater(mutator.chooser.summary()["calls"], 0)
+                self.assertEqual(mutator.chooser.summary()["fallbacks"], 0)
+            if version == "original_gnn_v3":
+                counts = mutator.mutation_count.summary()
+                self.assertGreater(counts["children_k2"], 0)
+                self.assertGreater(counts["evaluated_k2"], 0)
+                step = mutator.step_chooser.summary()
+                self.assertGreater(step["calls"], 0)
+                self.assertEqual(step["fallbacks"], 0)
+                self.assertEqual(step["trees"], mutator.chooser.summary()["trees"])   # every mutated child twice
+                summary = mutator.gnn_summary()
+                self.assertGreater(summary["details"], 0)
+                self.assertEqual(summary["calls"], mutator.chooser.summary()["calls"] + step["calls"])
+
+    def test_original_details_as_ours(self):
+        """A move or a removal with a chosen detail gives the same tree on an original tree as ours does
+        (src/gnn/actions.apply_detail), whenever the original's validity rule lets the node leave its parent."""
+        from src.Mutator import deep_copy_tree
+        from src.RandomTreeGenerator import BottomUpRandomBinaryGenerator
+        from src.gnn import actions, details
+        from src.gnn.graph import structure_graph
+        from src.gnn.serialize import tree_to_value
+        _, original = self._original()
+        from gtm_original.Mutator import deep_copy_tree as copy_original
+        from gtm_original.ProcessTree import ProcessTree as OT, Operator as OO
+
+        def to_original(node, parent=None):
+            new = OT(operator=OO(node.operator.value) if node.operator is not None else None, label=node.label,
+                     parent=parent)
+            new.children = [to_original(child, new) for child in node.children]
+            return new
+        activities = list("abcdefg")
+        index = {a: i for i, a in enumerate(activities)}
+        random.seed(3)
+        compared = 0
+        for tree in BottomUpRandomBinaryGenerator().generate_population(activities, n=12).get_population():
+            theirs = to_original(tree)
+            self.assertEqual(str(theirs), str(tree))
+            g = structure_graph(tree_to_value(tree, index))
+            for action in actions.allowed_actions(tree):
+                if action.kind not in ("subtree_removal", "leaf_addition"):
+                    continue
+                for detail in zip(*details.candidates(g, action.node, action.kind == "subtree_removal")):
+                    detail = tuple(int(x) for x in detail)
+                    ours = deep_copy_tree(tree)
+                    ours = actions.apply_detail(ours, action.kind, ours.get_all_nodes()[action.node], detail)
+                    t = copy_original(theirs)
+                    node = t.get_all_nodes()[action.node]
+                    node.parent.children.remove(node)
+                    allowed = node.parent.is_valid()   # the original's rule
+                    t = copy_original(theirs)
+                    out = original.apply_detail(t, action.kind, t.get_all_nodes()[action.node], detail)
+                    if allowed:
+                        self.assertEqual(str(out), str(ours))
+                        compared += 1
+                    else:   # put back at the end, as the original's move and removal do
+                        self.assertEqual(sorted(str(c) for c in out.get_all_nodes()),
+                                         sorted(str(c) for c in theirs.get_all_nodes()))
+        self.assertGreater(compared, 500)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,13 @@
+{
+  "description": "Our GTM (baseline_full_fast), runs scored at the stagnation stop (stagnation limit 50, not searched) or at 60 s: the wide space (USER 9 Dec 2026, after the restricted tuning pinned population, tournament share, crossover and activity floor at their range edges; USER 17:47: the stagnation limit is not a hyperparameter): every share and probability 0-1, population 20-200, the minimum support 0.0001-1 (log), the first population's sampling rate 0.0001-0.1 (log; the earlier full space's upper bound: at 0.1 the first population of 100 trees alone takes about 20 s on BPIC15_3f, at 1.0 about 70 s).",
+  "population_size": [20, 200, "int"],
+  "elite_share": [0.0, 1.0],
+  "random_share": [0.0, 1.0],
+  "tournament_share": [0.0, 1.0],
+  "tournament_mutation_rate": [0.0, 1.0],
+  "crossover_probability": [0.0, 1.0],
+  "log_filtering": [0.0001, 0.1, "log"],
+  "coverage": [0.0, 1.0],
+  "min_support": [0.0001, 1.0, "log"],
+  "activity_floor": [0.0, 1.0]
+}

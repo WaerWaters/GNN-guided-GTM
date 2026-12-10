@@ -1,0 +1,13 @@
+{
+ "label": "baseline_full_fast, tuned (results_budget_gtm)",
+ "note": "baseline_full_fast with the setting chosen by tests/smac/tune_budget.py (tests/smac/spaces/stagnation_gtm.json; 4 h; runs stop at the stagnation limit or 60 s)",
+ "version": "GNN/versions/baseline_full_fast",
+ "space": "tests/smac/spaces/stagnation_gtm.json",
+ "logs": [
+  "2013-cp",
+  "2012",
+  "Sepsis",
+  "BPIC14_f",
+  "BPIC15_3f"
+ ]
+}

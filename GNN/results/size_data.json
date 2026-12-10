@@ -1,0 +1,42 @@
+{
+ "made": [
+  "v1d (relabelled and graphs)",
+  "v1d_val (relabelled and graphs)",
+  "v2b (recorded again)",
+  "v2b (samples)",
+  "v2b_val (recorded again)",
+  "v2b_val (samples)",
+  "v2b2 (recorded again)",
+  "v2b2 (samples)"
+ ],
+ "before": {
+  "v1d": [
+   false,
+   true
+  ],
+  "v1d_val": [
+   false,
+   true
+  ],
+  "v2b": [
+   false,
+   false
+  ],
+  "v2b_val": [
+   false,
+   false
+  ],
+  "v2b2": [
+   false,
+   false
+  ],
+  "v3d": [
+   true,
+   true
+  ],
+  "v3d_val": [
+   true,
+   true
+  ]
+ }
+}

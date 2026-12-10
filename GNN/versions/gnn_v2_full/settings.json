@@ -1,0 +1,4 @@
+{
+ "label": "GNN v2 + final choice on the full log",
+ "note": "GNN v2 (gnn_v2b2) whose run returns the champion that is best on the full log (final_selection full). GNN v3a, idea A. Made by GNN/run_v3a.py."
+}

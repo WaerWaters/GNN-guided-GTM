@@ -1,4 +1,0 @@
-{
- "label": "baseline hyperparameters + GNN v1, compiled (Numba)",
- "note": "GNN v1 (the same settings as gnn_tree_t01) run with the compiled GNN code of src/gnn/fast.py; the run checks that Numba is installed (tests/final/run_final_fast.py)"
-}

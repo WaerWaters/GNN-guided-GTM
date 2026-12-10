@@ -4,7 +4,7 @@ numba        # optional: compiles the GNN chooser's hot path (src/gnn/fast.py); 
 lxml
 graphviz
 matplotlib
-# only for the scripts in tests/ (Bayesian optimization, validation, benchmark, unit tests)
-optuna
+# only for the scripts in tests/ (tuning, validation, benchmark, unit tests)
 scipy
+scikit-learn   # the tuning's random forest (tests/smac/tune_budget.py)
 pytest

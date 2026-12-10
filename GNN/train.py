@@ -10,6 +10,9 @@ Losses, per sample averaged over its labelled actions, then over the batch:
               softmax(gain / --rank-temperature) (ListNet)
 Early stopping: NDCG@5 on the validation logs' densely labelled trees (GNN/metrics.py), checked every epoch.
 
+--init NAME (GNN v3d) starts from a trained model's weights (GNN/models/NAME/model.pt; the same --hidden, --layers and
+--tree-only): fine-tuning. The start is judged on the validation data as epoch 0 and kept if no epoch beats it.
+
 Writes GNN/models/<name>/: model.pt (the best epoch's weights), config.json (model, features, training settings),
 history.csv (losses and validation metrics per epoch).
 
@@ -140,6 +143,8 @@ def main():
     ap.add_argument("--val-trajectory", type=int, default=20000, help="trajectory samples for the validation AUC")
     ap.add_argument("--threads", type=int, default=0, help="PyTorch threads (default: the cores, at most 16)")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--init", default=None, help="start from GNN/models/NAME/model.pt (fine-tuning; epoch 0 = the "
+                                                 "start, kept if no epoch is better)")
     args = ap.parse_args()
     torch.manual_seed(args.seed)
     # small graphs: many threads mostly wait on each other (default: at most 16)
@@ -155,6 +160,9 @@ def main():
           f"{len(val_runs)} runs, {sum(r.n_samples for r in val_runs):,} samples", flush=True)
     model = GNN(args.hidden, args.layers, use_act)
     print(f"model: {n_parameters(model):,} parameters, {torch.get_num_threads()} threads", flush=True)
+    if args.init:
+        model.load_state_dict(torch.load(os.path.join(HERE, "models", args.init, "model.pt"), weights_only=True))
+        print(f"weights from {args.init}", flush=True)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs)
     sampler = Sampler(train_runs, args.dense_share, args.seed)
@@ -167,10 +175,10 @@ def main():
               "val": args.val, "settings": vars(args), "parameters": n_parameters(model),
               "train_logs": sorted(train_logs)}
     history, best, bad = [], -1.0, 0
-    for epoch in range(1, args.epochs + 1):
+    for epoch in range(0 if args.init else 1, args.epochs + 1):
         t0 = time.time()
         sums = {"loss": 0.0, "improve": 0.0, "gain": 0.0, "rank": 0.0}
-        for _ in range(args.steps):
+        for _ in range(args.steps if epoch else 0):   # epoch 0: the start, judged as it is
             b = to_torch(D.batch(sampler.draw(args.batch), use_act))
             loss, parts = losses(model, b, args)
             opt.zero_grad()
@@ -180,12 +188,13 @@ def main():
             sums["loss"] += loss.item()
             for k, v in parts.items():
                 sums[k] += v
-        sched.step()
+        if epoch:
+            sched.step()
         train_s = time.time() - t0
         m = M.evaluate(score_samples(model, val_items, use_act))
         dense = m.get("dense_all", {})
         bestm = m.get("dense_best", {})
-        row = {"epoch": epoch, **{k: round(v / args.steps, 4) for k, v in sums.items()},
+        row = {"epoch": epoch, **{k: round(v / args.steps, 4) if epoch else "" for k, v in sums.items()},
                "val_ndcg5": round(dense.get("ndcg5", float("nan")), 4),
                "val_lift": round(dense.get("lift", float("nan")), 3),
                "val_lift_best": round(bestm.get("lift", float("nan")), 3),

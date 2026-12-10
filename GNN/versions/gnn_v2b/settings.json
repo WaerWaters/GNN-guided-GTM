@@ -1,4 +1,0 @@
-{
- "label": "baseline hyperparameters + GNN v2b (GNN v1's actions, details by the detail model)",
- "note": "GNN v2b: GNN v1 fast chooses the mutation; for a move or a removal the detail model GNN/models/v2b (src/gnn/details.py, GNN/model.DetailGNN) chooses where the block goes, at which position and in which shape (detail_tau 0.1, detail_eps 0.1); made by GNN/run_v2b.py"
-}

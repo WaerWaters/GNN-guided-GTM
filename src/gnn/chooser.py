@@ -13,8 +13,7 @@ have been drawn (sampling without replacement, over the whole run): the best par
 per generation and often for many generations, and a repeated action mostly gives a child GTM rejects as a duplicate
 (of a child of an earlier round or an elite tree made from it in an earlier generation). It also leaves out the
 operator swaps of nodes with a single child (SEQ(a), XOR(a) and AND(a) are the same model: the child would equal
-the tree). scope "best_parent" uses the GNN only for mutations of a tournament's best parent and the random choice
-for crossover children. The model is loaded and the log's context built in set_log, so both count in the run's time.
+the tree). The model is loaded and the log's context built in set_log, so both count in the run's time.
 
 ControlChooser is the GNN chooser without the GNN (fixed probabilities), the control for what the GNN's scores add.
 
@@ -25,7 +24,8 @@ scores every candidate of the chosen source and one is drawn from p(c) = (1 - de
 details without the model). The choices then come as (kind, node, operator, detail), detail = (target, position,
 shape) or None (today's random details). detail_share > 0 makes that share of the draws a move or a removal (drawn
 from the GNN's distribution over the tree's moves and removals; when the tree has one not yet drawn): GNN v1 learned
-from today's random details, so it rarely picks the two mutations whose details v2b chooses.
+from today's random details, so it rarely picks the two mutations whose details v2b chooses (used to record the
+detail model's second training set, GNN/record_details.py; GNN v3 uses 0).
 """
 import random
 import time
@@ -61,11 +61,9 @@ class GNNChooser:
     name = "gnn"
     batched = True
 
-    def __init__(self, model_path: str, tau: float = 0.1, eps: float = 0.1, scope: str = "all",
-                 cache_size: int = 4096, detail_model: Optional[str] = None, detail_tau: float = 0.1,
-                 detail_eps: float = 0.1, detail_share: float = 0.0):
-        if scope not in ("all", "best_parent"):
-            raise ValueError(f"scope must be 'all' or 'best_parent', not {scope!r}")
+    def __init__(self, model_path: str, tau: float = 0.1, eps: float = 0.1, cache_size: int = 4096,
+                 detail_model: Optional[str] = None, detail_tau: float = 0.1, detail_eps: float = 0.1,
+                 detail_share: float = 0.0):
         if not tau > 0 or not 0 <= eps <= 1:
             raise ValueError(f"tau must be above 0 and eps between 0 and 1 (tau {tau}, eps {eps})")
         if detail_model is not None and (not detail_tau > 0 or not 0 <= detail_eps <= 1):
@@ -74,7 +72,6 @@ class GNNChooser:
         self.model_path = model_path
         self.tau = float(tau)
         self.eps = float(eps)
-        self.scope = scope
         # GNN v2b: None = today's random details; "uniform" = every detail equally likely; else a DetailModel's path
         self.detail_path = detail_model or None
         self.detail_tau = float(detail_tau)
@@ -96,7 +93,7 @@ class GNNChooser:
         self.cache: "OrderedDict[str, tuple]" = OrderedDict()
         self.used = {}   # tree key -> indexes of the actions already drawn for it (until all were drawn)
         self.random = RandomChooser()
-        self.stats = {"calls": 0, "trees": 0, "scored": 0, "cache_hits": 0, "fallbacks": 0, "random_scope": 0,
+        self.stats = {"calls": 0, "trees": 0, "scored": 0, "cache_hits": 0, "fallbacks": 0,
                       "repeats_avoided": 0, "details": 0, "detail_candidates": 0, "detail_none": 0,
                       "detail_seconds": 0.0,
                       "seconds": 0.0, "setup_seconds": 0.0, "kinds": {k: 0 for k in MUTATION_TYPES}}
@@ -141,10 +138,6 @@ class GNNChooser:
         todo = {}   # text -> (value, objective, crossover, [positions])
         values, score_keys = [None] * len(trees), [None] * len(trees)   # for the details (GNN v2b)
         for i, (tree, obj, cx) in enumerate(zip(trees, objectives, crossover)):
-            if cx and self.scope == "best_parent":
-                out[i] = self._random(tree)
-                self.stats["random_scope"] += 1
-                continue
             try:
                 value = tree_to_value(tree, self.index)
             except Exception:
@@ -171,7 +164,10 @@ class GNNChooser:
                     if len(self.used) > self.cache_size:
                         self.used.pop(next(iter(self.used)))
                     for i in todo[k][3]:
-                        out[i] = self._sample(entry, todo[k][4]) if entry is not None else self._fallback(trees[i])
+                        if entry is not None:
+                            out[i] = self._sample(entry, todo[k][4])
+                        else:
+                            out[i] = self._fallback(trees[i])
                 self.stats["scored"] += len(keys)
             except Exception:
                 for k in keys:
@@ -358,7 +354,7 @@ class ControlChooser(GNNChooser):
     def __init__(self, weighting: str = "type", cache_size: int = 4096):
         if weighting not in ("uniform", "type"):
             raise ValueError(f"weighting must be 'uniform' or 'type', not {weighting!r}")
-        super().__init__(model_path="", tau=1.0, eps=0.0, scope="all", cache_size=cache_size)
+        super().__init__(model_path="", tau=1.0, eps=0.0, cache_size=cache_size)
         self.weighting = weighting
         self.name = f"control_{weighting}"
 

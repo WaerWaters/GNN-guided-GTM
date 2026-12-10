@@ -5,7 +5,8 @@ GNN choosing them.
 A version runs the original when its best_parameters_bo.csv has algorithm = original; its other columns are the
 original's best_parameters.csv (random_creation_rate, elite_rate, population_size, generator, tournament_size,
 tournament_rate, tournament_mutation_rate, log_filtering), plus our chooser columns for the GNN (chooser = gnn,
-gnn_model, gnn_tau, gnn_eps, gnn_scope; src/utils.chooser_from_row).
+gnn_model, gnn_tau, gnn_eps, the gnn_detail_* columns; src/utils.chooser_from_row) and for GNN v3
+mutation_count, gnn_step_model and gnn_step_detail_model (src/utils.step_chooser_from_row).
 
     ga, hp = new_run(settings)                          # the original's GeneticAlgorithm and hyperparameters
     best = run_ga(ga, hp, our_event_log, time_limit=60, stagnation_limit=50)
@@ -21,6 +22,17 @@ that is to be mutated (each with probability tournament_mutation_rate, as in the
 (type, node, operator for a swap) is applied with the original's mutation code to the chosen node; its secondary
 choices stay random as in the original. The GNN sees the tournament's best parent's objective and crossover = True
 (the original always does a crossover).
+
+GNN v3's parts work the same way (columns as in our versions, src/utils):
+    gnn_detail_model        a move or a removal comes with its chosen details (target, position, shape;
+                            src/gnn/details.py), applied by apply_detail with the original's validity rule (the source's
+                            parent must stay valid by the original's is_valid, otherwise the tree stays as it was)
+    mutation_count          a mutated child gets k mutations in a row (src/MutationCount.py), each step one GNN call
+                            for every child that needs another one
+    gnn_step_model,         the chooser of the second and later mutations (GNN v3d)
+    gnn_step_detail_model
+The final choice on the full log (final_selection) is part of our GTM, not of the GNN, and is not used here: the
+original returns its best tree on its filtered log, as published.
 """
 import os
 import random
@@ -70,7 +82,8 @@ def new_run(settings):
     from gtm_original.GeneticAlgorithm import GeneticAlgorithm
     from gtm_original.Objective import Objective
     from gtm_original.utils import convert_json_to_hyperparamters
-    from src.utils import chooser_from_row
+    from src.utils import chooser_from_row, step_chooser_from_row
+    from src.MutationCount import MutationCount
     hp = {k: float(settings[k]) for k in ("random_creation_rate", "elite_rate", "tournament_size", "tournament_rate",
                                          "tournament_mutation_rate")}
     hp["population_size"] = int(float(settings["population_size"]))
@@ -80,10 +93,15 @@ def new_run(settings):
     hp["objective"] = Objective(dict(OBJECTIVE))
     hp = convert_json_to_hyperparamters(hp)   # the rates scaled to sum to 1, the generator and the mutator
     chooser = chooser_from_row(settings)
+    count = MutationCount.from_setting(settings.get("mutation_count"))
+    step = step_chooser_from_row(settings)
+    if chooser is None and (count is not None or step is not None):
+        raise ValueError("mutation_count and gnn_step_model need the GNN chooser in the original")
     if chooser is not None:
         m = hp["mutator"]
         hp["mutator"] = GNNTournamentMutator(m.random_creation_rate, m.elite_rate, m.tournament_rate,
-                                             m.tournament_size, m.tournament_mutation_rate, chooser)
+                                             m.tournament_size, m.tournament_mutation_rate, chooser,
+                                             mutation_count=count, step_chooser=step)
     return GeneticAlgorithm("GTM"), hp
 
 
@@ -113,20 +131,38 @@ class GNNTournamentMutator(_mutator_base()):
     """The original's TournamentMutator with the GNN choosing each mutation (see the module text)."""
 
     def __init__(self, random_creation_rate, elite_rate, tournament_rate, tournament_size, tournament_mutation_rate,
-                 chooser):
+                 chooser, mutation_count=None, step_chooser=None):
         super().__init__(random_creation_rate=random_creation_rate, elite_rate=elite_rate,
                          tournament_rate=tournament_rate, tournament_size=tournament_size,
                          tournament_mutation_rate=tournament_mutation_rate)
+        if step_chooser is not None and mutation_count is None:
+            raise ValueError("a step chooser chooses a child's second and later mutations: it needs a mutation count")
         self.chooser = chooser
+        self.mutation_count = mutation_count   # src/MutationCount.py (GNN v3c); None: one mutation per child
+        self.step_chooser = step_chooser       # GNN v3d; None: the chooser chooses every step
 
     def set_event_log(self, event_log):
         super().set_event_log(event_log)
         self.chooser.set_log(event_log)   # the model and the log's context, inside the run's clock
+        if self.step_chooser is not None:
+            self.step_chooser.set_log(event_log)
+        if self.mutation_count is not None:   # a new run
+            self.mutation_count.reset()
+
+    def gnn_summary(self) -> dict:
+        """The GNN's statistics of the run, both choosers added up (our TournamentMutator.gnn_summary)."""
+        from src.Mutator import TournamentMutator as Ours
+        return Ours.gnn_summary(self)
 
     def generate_new_population(self, old_population):
         from gtm_original.Population import Population
         new_population = Population([])
         population_size = len(old_population.get_population())
+        self.chooser.new_generation()
+        if self.step_chooser is not None:
+            self.step_chooser.new_generation()
+        if self.mutation_count is not None:   # the last generation's children are evaluated by now
+            self.mutation_count.new_generation()
 
         # elite and random trees: the original's code
         elite_count = int(self.elite_rate * population_size)
@@ -145,10 +181,7 @@ class GNNTournamentMutator(_mutator_base()):
             mutate.append(random.random() < self.tournament_mutation_rate)
         todo = [i for i, m in enumerate(mutate) if m]
         if todo:
-            choices = self.chooser.choose_batch([children[i] for i in todo], [parent_objective[i] for i in todo],
-                                                [True] * len(todo))
-            for i, (kind, node, operator, *_) in zip(todo, choices):   # a GNN v2b detail is not used here
-                children[i] = self.mutate_with(children[i], kind, node, operator)
+            self._mutate_children(children, parent_objective, todo)
         for child in children:
             new_population.add_tree(child)
 
@@ -157,15 +190,80 @@ class GNNTournamentMutator(_mutator_base()):
             new_population.add_trees(self.random_creation(population_size - len(new_population)))
         return new_population
 
-    def mutate_with(self, process_tree, kind, index, operator):
+    def _mutate_children(self, children, parent_objective, todo):
+        """The children at the positions `todo` get their mutations (in place in `children`): the first chosen by the
+        chooser in one call; with a mutation count, step by step the next one for every child that needs more, chosen
+        in one call per step by the step chooser (else the chooser) on the trees so far, as our
+        TournamentMutator._more_mutations. Every tree is a crossover child (crossover = True)."""
+        choices = self.chooser.choose_batch([children[i] for i in todo], [parent_objective[i] for i in todo],
+                                            [True] * len(todo))
+        for i, (kind, node, operator, *detail) in zip(todo, choices):
+            children[i] = self.mutate_with(children[i], kind, node, operator, detail[0] if detail else None)
+        if self.mutation_count is None:
+            return
+        ks = {i: self.mutation_count.draw() for i in todo}
+        chooser = self.step_chooser if self.step_chooser is not None else self.chooser
+        step = 1
+        while True:
+            more = [i for i in todo if ks[i] > step]
+            if not more:
+                break
+            choices = chooser.choose_batch([children[i] for i in more], [parent_objective[i] for i in more],
+                                           [True] * len(more))
+            for i, (kind, node, operator, *detail) in zip(more, choices):
+                children[i] = self.mutate_with(children[i], kind, node, operator, detail[0] if detail else None)
+            step += 1
+        for i in todo:   # every child joins the population in the original (duplicates allowed)
+            self.mutation_count.track(children[i], ks[i], parent_objective[i])
+
+    def mutate_with(self, process_tree, kind, index, operator, detail=None):
         """The chosen mutation on a copy of the tree, with the original's mutation code (Mutator.mutation) applied to
-        the chosen node instead of a random one."""
+        the chosen node instead of a random one; a move or a removal with a detail (GNN v2b) goes where the detail
+        says (apply_detail)."""
         from gtm_original.Mutator import deep_copy_tree
         from gtm_original.ProcessTree import Operator
         tree = deep_copy_tree(process_tree)
         node = tree.get_all_nodes()[index]
+        if detail is not None and kind in ("subtree_removal", "leaf_addition"):
+            return apply_detail(tree, kind, node, detail)
         op = Operator(operator.value) if operator is not None else None
         return apply(tree, kind, node, op, self.event_log.unique_activities())
+
+
+def apply_detail(tree, kind, node, detail):
+    """A move or a removal with chosen details (src/gnn/actions.apply_detail) on an original tree, in place: detail =
+    (target, position, shape), target = a pre-order index of the tree before the mutation, position = among the
+    target's children once the node has left, shape = an index into src/gnn/details.SHAPES. As in the original's move
+    and removal, the node leaves its parent only if the parent stays valid by the original's is_valid (otherwise it is
+    put back at the end, as the original does, and nothing else changes)."""
+    from gtm_original.ProcessTree import ProcessTree, Operator
+    from src.gnn.details import SHAPES
+    target_index, position, shape = detail
+    target = tree.get_all_nodes()[target_index]
+    parent = node.parent
+    if parent is None:
+        return tree
+    parent.children.remove(node)
+    if not parent.is_valid():
+        parent.children.append(node)
+        return tree
+    name = SHAPES[shape]
+    new = node
+    if kind == "subtree_removal" and name != "subtree":
+        labels = [leaf.label for leaf in node.get_all_nodes() if leaf.operator is None and leaf.label is not None]
+        remaining = {leaf.label for leaf in tree.get_all_nodes() if leaf.operator is None and leaf.label is not None}
+        missing = [a for a in labels if a not in remaining]
+        if missing:
+            if name == "leaf" or len(missing) == 1:
+                new = ProcessTree(label=missing[0])
+            else:
+                new = ProcessTree(operator={"seq": Operator.SEQUENCE, "xor": Operator.XOR,
+                                            "and": Operator.PARALLEL}[name])
+                for a in missing:
+                    new.add_child(ProcessTree(label=a))
+    target.children.insert(position, new)
+    new.parent = target
+    return tree
 
 
 def apply(tree, kind, node, operator, activities):

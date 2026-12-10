@@ -2,7 +2,8 @@
 
 Today a move puts the leaf at the end of a random operator node, and a removal puts the removed activities back as a
 new random binary subtree at the end of a random operator node. GNN v2b keeps GNN v1's choice of the action (which
-node, which type) and lets a second model choose where the block goes and in which shape (GNN/headroom.py: the best
+node, which type) and lets a second model choose where the block goes and in which shape (GNN/headroom.py, in the
+git history: the best
 trees GTM gets stuck on can mostly be improved by a move or a removal with chosen details, rarely by today's).
 
 A detail = (target, position, shape), over the tree's pre-order node indexes before the mutation:

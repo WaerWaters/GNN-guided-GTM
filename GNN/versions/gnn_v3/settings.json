@@ -1,0 +1,4 @@
+{
+ "label": "GNN v3: GNN v2 + A + always two mutations, second-step detail model",
+ "note": "GNN v3 (chosen 5 Dec 2026; the same settings as gnn_v3d_detail): GNN v2's models (v1d_tree + v2b2, tau and eps 0.1) with the final choice on the full log (final_selection full), always two mutations per mutated child (mutation_count 2), the second mutation chosen by v1d_tree with the second-step detail model v3d (gnn_step_model, gnn_step_detail_model; GNN/run_v3d.py, confirmed by GNN/run_v3d_confirm.py)."
+}

@@ -1,2 +1,0 @@
-population_size,elite_count,random_count,tournament_size,tournament_mutation_rate,crossover_probability,log_filtering,coverage,min_support,activity_floor,chooser,gnn_model,gnn_tau,gnn_eps,gnn_scope,gnn_detail_model,gnn_detail_tau,gnn_detail_eps,gnn_detail_share
-41,8,0,36,0.7467,0.6362,0.001649,0.9823,0.004784,0.0577,gnn,GNN/models/v1_tree/weights.npz,0.1,0.1,all,GNN/models/v2b2/weights.npz,0.1,0.1,0.3

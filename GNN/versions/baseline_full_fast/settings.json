@@ -1,0 +1,4 @@
+{
+ "label": "baseline + final choice on the full log, fast evaluation",
+ "note": "baseline_full with evaluation fast: the direct evaluation's net (src/TreeNet.py) replayed by our own replay (src/FastReplay): the same scores to the last bit, a faster replay."
+}

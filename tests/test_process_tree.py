@@ -1,6 +1,12 @@
+import os
+import random
+import sys
 import unittest
 
 from src.ProcessTree import Operator, ProcessTree
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "bayesian_optimization"))
+import bo_common  # noqa: E402  (tree_record / tree_from_record: the trees saved by the validation)
 
 
 class ProcessTreeValidityTests(unittest.TestCase):
@@ -43,6 +49,40 @@ class ProcessTreeValidityTests(unittest.TestCase):
         loop = self.make_loop(self.make_tau(), self.make_tau())
 
         self.assertFalse(loop.is_valid())
+
+
+class TreeRecordTests(unittest.TestCase):
+    """bo_common.tree_record / tree_from_record give back the same tree (the validation's trees.jsonl)."""
+
+    def test_same_tree(self):
+        from tests.test_tree_net import ACTIVITIES, gtm_trees, random_tree
+        rng = random.Random(3)
+        trees = list(gtm_trees(50, 3)) + [random_tree(rng, ACTIVITIES) for _ in range(200)]
+        odd = ProcessTree(operator=Operator.SEQUENCE)
+        for label in ("a, b", "x (1)", "\u00e6\u00f8\u00e5", None):   # commas, brackets, other letters, tau
+            odd.add_child(ProcessTree(label=label))
+        for tree in trees + [odd]:
+            back = bo_common.tree_from_record(bo_common.tree_record(tree))
+            self.assertEqual(str(back), str(tree))
+            self.assertEqual(bo_common.tree_record(back), bo_common.tree_record(tree))
+            stack = [back]
+            while stack:   # every child knows its parent
+                n = stack.pop()
+                self.assertTrue(all(c.parent is n for c in n.children))
+                stack.extend(n.children)
+
+    def test_deep_tree(self):
+        root = node = ProcessTree(operator=Operator.SEQUENCE)
+        for i in range(20000):   # deeper than Python's recursion limit
+            child = ProcessTree(operator=Operator.XOR)
+            node.add_child(ProcessTree(label=f"a{i}"))
+            node.add_child(child)
+            node = child
+        node.add_child(ProcessTree(label="end"))
+        node.add_child(ProcessTree())
+        back = bo_common.tree_from_record(bo_common.tree_record(root))
+        self.assertEqual(bo_common.tree_size(back), bo_common.tree_size(root))
+        self.assertEqual(bo_common.tree_record(back), bo_common.tree_record(root))
 
 
 if __name__ == "__main__":

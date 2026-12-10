@@ -1,0 +1,4 @@
+{
+ "label": "GNN v2 + A, always two mutations",
+ "note": "GNN v2 + A (gnn_v2_full) where every mutated child gets two GNN-chosen mutations in a row (mutation_count 2): the control of GNN v3c without the adaptive choice. Made by GNN/run_v3c.py."
+}

@@ -1,0 +1,14 @@
+{
+  "description": "Our GTM (baseline_full_fast), runs scored at the stagnation stop (9 Dec 2026): the restricted space with population 20-100 and the stagnation limit 20-150.",
+  "population_size": [20, 100, "int"],
+  "elite_share": [0.05, 0.5],
+  "random_share": [0.0, 0.3],
+  "tournament_share": [0.4, 1.0],
+  "tournament_mutation_rate": [0.4, 1.0],
+  "crossover_probability": [0.3, 1.0],
+  "log_filtering": [0.0005, 0.03, "log"],
+  "coverage": [0.75, 1.0],
+  "min_support": [0.002, 0.010],
+  "activity_floor": [0.0, 0.10],
+  "stagnation_limit": [20, 150, "int"]
+}

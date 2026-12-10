@@ -1,0 +1,15 @@
+[build-system]
+requires = ["scikit-build-core>=0.11", "pybind11>=2.13"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "FastReplay"
+version = "0.1.0"
+description = "FastTokenBasedReplay's token-based replay (fitness and precision) on a numbered Petri net: the same scores, faster"
+requires-python = ">=3.9"
+dependencies = []
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+wheel.packages = ["python/FastReplay"]
+sdist.exclude = ["build"]

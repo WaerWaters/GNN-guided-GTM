@@ -1,4 +1,0 @@
-{
- "label": "baseline hyperparameters + GNN v1's actions, details by v2b2, 30 % moves/removals",
- "note": "GNN v1 fast chooses the mutation; the improved detail model v2b2 (more data, encoder from GNN v1, weight average) chooses the details of moves and removals; 30 % of the draws are restricted to moves and removals. Against gnn_v2b_share30: what the better detail model adds. Made by GNN/run_v2b2.py."
-}

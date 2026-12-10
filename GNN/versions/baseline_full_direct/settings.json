@@ -1,0 +1,4 @@
+{
+ "label": "baseline + final choice on the full log, direct evaluation",
+ "note": "baseline_full with evaluation direct: each tree's replay net and simplicity terms built straight from the tree (src/TreeNet.py) instead of through pm4py; the same net. Made for tests/final/run_direct_eval.py."
+}

@@ -1,4 +1,0 @@
-{
- "tuner": "Optuna BO of the GTM paper (its best_parameters.csv)",
- "logs": ["2013-cp", "2012", "Sepsis"]
-}

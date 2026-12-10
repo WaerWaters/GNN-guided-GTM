@@ -1,0 +1,4 @@
+{
+ "label": "baseline + final choice on the full log",
+ "note": "The baseline (tests/smac/results_lv_restricted, no GNN) whose run returns the champion that is best on the full log (final_selection full, src/GeneticAlgorithm.FINAL_POSITIONS) instead of the best tree on the filtered log. GNN v3a, idea A. Made by GNN/run_v3a.py."
+}

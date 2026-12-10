@@ -16,7 +16,7 @@ first --check dense trees must come out as recorded. Stalled runs (GNN/dataset.p
 Dense trees not relabelled within --seconds per run are left out. summary.md: how often a move or a removal improves
 its tree, before and after.
 
-Then GNN/dataset.py and GNN/train.py as for GNN v1 (see GNN/run_v2b2.py).
+Then GNN/dataset.py and GNN/train.py as for GNN v1 (GNN/run_size.py runs the whole chain).
 
 Usage (from the repository root):
     python GNN/relabel_details.py --source v1 --dataset v1d --detail-model GNN/models/v2b2/weights.npz

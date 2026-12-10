@@ -14,6 +14,9 @@ detail_eps 0.1; metrics()), checked every epoch.
 same encoder, trained on far more trees). --ema DECAY evaluates and saves an exponential moving average of the
 weights (updated every step) instead of the last weights: steadier from epoch to epoch.
 
+--init NAME (GNN v3d) starts the whole model from a trained detail model's weights (GNN/models/NAME/model.pt):
+fine-tuning. The start is judged on the validation data as epoch 0 and kept if no epoch beats it.
+
 Writes GNN/models/<name>/: model.pt (the best epoch's weights), config.json, history.csv.
 
 Usage (from the repository root; needs PyTorch, see GNN/requirements-train.txt):
@@ -168,6 +171,8 @@ def main():
     ap.add_argument("--ema", type=float, default=0.0, help="decay of the weights' moving average (0: off)")
     ap.add_argument("--threads", type=int, default=0, help="PyTorch threads (default: the cores, at most 16)")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--init", default=None, help="start the whole model from GNN/models/NAME/model.pt (fine-tuning; "
+                                                 "epoch 0 = the start, kept if no epoch is better)")
     args = ap.parse_args()
     torch.manual_seed(args.seed)
     torch.set_num_threads(args.threads or min(16, os.cpu_count() or 1))
@@ -191,6 +196,11 @@ def main():
             sys.exit(f"--init-encoder {args.init_encoder}: its encoder does not match ({missing[:3]} ...)")
         model.load_state_dict(take, strict=False)
         print(f"encoder from {args.init_encoder}: {len(take)} tensors", flush=True)
+    if args.init:
+        if args.init_encoder:
+            sys.exit("--init and --init-encoder: one or the other")
+        model.load_state_dict(torch.load(os.path.join(HERE, "models", args.init, "model.pt"), weights_only=True))
+        print(f"weights from {args.init}", flush=True)
     ema = copy.deepcopy(model) if args.ema else None
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs)
@@ -203,10 +213,10 @@ def main():
               "val": args.val, "settings": vars(args), "parameters": n_parameters(model),
               "train_logs": sorted({r.meta["log"] for r in train_runs})}
     history, best, bad = [], -1.0, 0
-    for epoch in range(1, args.epochs + 1):
+    for epoch in range(0 if args.init else 1, args.epochs + 1):
         t0 = time.time()
         sums = {"loss": 0.0, "rank": 0.0, "improve": 0.0}
-        for _ in range(args.steps):
+        for _ in range(args.steps if epoch else 0):   # epoch 0: the start, judged as it is
             b = to_torch(D.batch(sampler.draw(args.batch)))
             loss, parts = losses(model, b, args)
             opt.zero_grad()
@@ -220,11 +230,12 @@ def main():
             sums["loss"] += loss.item()
             for k, v in parts.items():
                 sums[k] += v
-        sched.step()
+        if epoch:
+            sched.step()
         train_s = time.time() - t0
         judged = ema if ema is not None else model
         m = metrics(score_samples(judged, val_items), args.tau, args.eps)
-        row = {"epoch": epoch, **{k: round(v / args.steps, 4) for k, v in sums.items()},
+        row = {"epoch": epoch, **{k: round(v / args.steps, 4) if epoch else "" for k, v in sums.items()},
                **{f"val_{k}": round(m[k], 4) for k in ("sampled", "top1", "uniform", "today", "best", "top1_gain",
                                                        "sampled_gain", "found", "ndcg5")},
                "seconds": round(time.time() - t0, 1), "train_seconds": round(train_s, 1)}

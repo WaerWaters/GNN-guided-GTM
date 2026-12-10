@@ -1,0 +1,17 @@
+{
+  "description": "GNN v3 (gnn_v3_fast), runs scored at the stagnation stop (stagnation limit 50, not searched) or at 60 s: the wide space (USER 9 Dec 2026): GTM's parameters as in wide_gtm.json, and the GNN's temperature 0.01-1 (log) and exploration share 0-1 for the action choice and for the detail models' choice (each used by both of GNN v3's steps).",
+  "population_size": [20, 200, "int"],
+  "elite_share": [0.0, 1.0],
+  "random_share": [0.0, 1.0],
+  "tournament_share": [0.0, 1.0],
+  "tournament_mutation_rate": [0.0, 1.0],
+  "crossover_probability": [0.0, 1.0],
+  "log_filtering": [0.0001, 0.1, "log"],
+  "coverage": [0.0, 1.0],
+  "min_support": [0.0001, 1.0, "log"],
+  "activity_floor": [0.0, 1.0],
+  "gnn_tau": [0.01, 1.0, "log"],
+  "gnn_eps": [0.0, 1.0],
+  "gnn_detail_tau": [0.01, 1.0, "log"],
+  "gnn_detail_eps": [0.0, 1.0]
+}

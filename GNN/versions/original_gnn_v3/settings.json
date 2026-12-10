@@ -1,0 +1,10 @@
+{
+ "label": "the GTM paper's GTM + GNN v3",
+ "tuner": "Optuna BO of the GTM paper (its best_parameters.csv)",
+ "logs": [
+  "2013-cp",
+  "2012",
+  "Sepsis"
+ ],
+ "note": "The GTM paper's published code (tests/original_gtm) with its hyperparameters, and GNN v3's mutation choice (GNN/versions/gnn_v3 without final_selection, which belongs to our GTM): v1d_tree + detail model v2b2 (tau and eps 0.1), always two mutations per mutated child, the second chosen by v1d_tree with the second-step detail model v3d. Made for tests/final/run_final_original_v3.py."
+}
